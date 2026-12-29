@@ -1,3 +1,6 @@
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parents[1]
 
 # CO2 控制參數
 CO2_HIGH = 1000
@@ -13,7 +16,7 @@ POLL_INTERVAL = 1
 SENSOR_TIMEOUT = 15
 
 # CSV
-LOG_DIR = "logs"
+LOG_DIR = BASE_DIR / "logs"
 
 # Ollama（預留）
 OLLAMA_URL = "http://localhost:11434"

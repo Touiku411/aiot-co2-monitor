@@ -1,8 +1,14 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import time
 import board
 import adafruit_scd4x
 import csv
 from datetime import datetime
+from pathlib import Path
+from src.config import LOG_DIR
 
 i2c = board.I2C()
 sensor = adafruit_scd4x.SCD4X(i2c)
@@ -12,7 +18,13 @@ sensor.start_periodic_measurement()
 
 print("等待感測器資料，第一次約需 5 秒……")
 
-filename = datetime.now().strftime("co2_%Y%m%d_%H%M%S.csv")
+directory = Path(LOG_DIR)
+directory.mkdir(parents=True, exist_ok=True)
+
+filename = directory / datetime.now().strftime(
+    "co2_%Y%m%d_%H%M%S.csv"
+)
+
 file = open(filename, "w", newline="", encoding="utf-8")
 writer = csv.writer(file)
 writer.writerow(["時間", "CO2_ppm", "溫度_C", "濕度_%"])

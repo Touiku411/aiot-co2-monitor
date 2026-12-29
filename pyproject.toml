@@ -1,7 +1,7 @@
 [project]
-name = "project"
+name = "aiot-co2-monitor"
 version = "0.1.0"
-description = "Add your description here"
+description = "AIoT CO2 monitoring and ventilation system"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
@@ -13,10 +13,3 @@ dependencies = [
     "python-dotenv>=1.2.5",
     "requests>=2.34.2",
 ]
-
-[project.scripts]
-project = "project:main"
-
-[build-system]
-requires = ["uv_build>=0.14.0,<0.15.0"]
-build-backend = "uv_build"

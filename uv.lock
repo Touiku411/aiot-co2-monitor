@@ -105,6 +105,31 @@ wheels = [
 ]
 
 [[package]]
+name = "aiot-co2-monitor"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "adafruit-blinka" },
+    { name = "adafruit-circuitpython-scd4x" },
+    { name = "gpiod" },
+    { name = "gpiozero" },
+    { name = "lgpio" },
+    { name = "python-dotenv" },
+    { name = "requests" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "adafruit-blinka", specifier = ">=10.6.0" },
+    { name = "adafruit-circuitpython-scd4x", specifier = ">=1.4.13" },
+    { name = "gpiod", specifier = ">=2.2.2,<3" },
+    { name = "gpiozero", specifier = ">=2.0.1.post3" },
+    { name = "lgpio", specifier = ">=0.2.2.0" },
+    { name = "python-dotenv", specifier = ">=1.2.5" },
+    { name = "requests", specifier = ">=2.34.2" },
+]
+
+[[package]]
 name = "binho-host-adapter"
 version = "0.1.6"
 source = { registry = "https://pypi.org/simple" }
@@ -314,31 +339,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c3/75/ffb1dc0ed12352139fb4ca0e3fde4325a23e3d0f3f40efe89717bc4f557b/packaging-26.4.tar.gz", hash = "sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a", size = 355877, upload-time = "2026-11-23T21:44:11.152Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl", hash = "sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2", size = 140049, upload-time = "2026-11-23T21:44:09.531Z" },
-]
-
-[[package]]
-name = "project"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "adafruit-blinka" },
-    { name = "adafruit-circuitpython-scd4x" },
-    { name = "gpiod" },
-    { name = "gpiozero" },
-    { name = "lgpio" },
-    { name = "python-dotenv" },
-    { name = "requests" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "adafruit-blinka", specifier = ">=10.6.0" },
-    { name = "adafruit-circuitpython-scd4x", specifier = ">=1.4.13" },
-    { name = "gpiod", specifier = ">=2.2.2,<3" },
-    { name = "gpiozero", specifier = ">=2.0.1.post3" },
-    { name = "lgpio", specifier = ">=0.2.2.0" },
-    { name = "python-dotenv", specifier = ">=1.2.5" },
-    { name = "requests", specifier = ">=2.34.2" },
 ]
 
 [[package]]
