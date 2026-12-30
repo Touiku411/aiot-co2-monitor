@@ -24,13 +24,13 @@ class LLMWorker:
 
         print("[WORKER] LLM 背景執行緒已啟動")
 
-    def submit(self, data, fan_on, event):
+    def submit(self, data, fan_on, event, prediction=None):
         if self.stop_event.is_set():
             return False
 
         try:
             self.tasks.put_nowait(
-                (data, fan_on, event)
+                (data, fan_on, event, prediction)
             )
             print(f"[WORKER] 已加入任務：{event}")
             return True
@@ -44,7 +44,7 @@ class LLMWorker:
         while not self.stop_event.is_set():
 
             try:
-                data, fan_on, event = self.tasks.get(
+                data, fan_on, event, prediction = self.tasks.get(
                     timeout=1
                 )
 
@@ -58,7 +58,8 @@ class LLMWorker:
 
                 result = self.llm.analyze(
                     data,
-                    fan_on
+                    fan_on,
+                    prediction=prediction
                 )
 
                 elapsed = time.monotonic() - start
@@ -67,7 +68,8 @@ class LLMWorker:
                     data=data,
                     fan_on=fan_on,
                     event=event,
-                    analysis=result
+                    analysis=result,
+                    prediction=prediction
                 )
                 
                 if result:

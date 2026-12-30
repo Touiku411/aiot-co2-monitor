@@ -4,6 +4,7 @@ import requests
 
 from pathlib import Path
 from dotenv import load_dotenv
+from .config import CO2_HIGH
 
 
 class DiscordNotifier:
@@ -19,7 +20,7 @@ class DiscordNotifier:
         else:
             print("[DISCORD] 未設定 Webhook URL")
 
-    def send(self, data, fan_on, event, analysis=None):
+    def send(self, data, fan_on, event, analysis=None, prediction=None):
 
         if not self.webhook_url:
             return False
@@ -27,6 +28,10 @@ class DiscordNotifier:
         if event == "FAN_ON":
             title = "⚠️ CO₂ 濃度過高 — 自動換氣啟動"
             color = 0xE74C3C
+
+        elif event == "FAN_PREDICTED_ON":
+            title = "📈 CO₂ 趨勢預警 — 提前啟動換氣"
+            color = 0xF39C12
 
         elif event == "FAN_OFF":
             title = "✅ CO₂ 達到停止門檻 — 自動換氣停止"
@@ -87,6 +92,22 @@ class DiscordNotifier:
                 }
             ]
         }
+
+        if prediction is not None and prediction.minutes_to_high is not None:
+            payload["embeds"][0]["fields"].insert(
+                4,
+                {
+                    "name": "📈 啟動前趨勢預測",
+                    "value": (
+                        f"上升速率：{prediction.slope_ppm_min:.1f} ppm/min\n"
+                        f"預估達到 {CO2_HIGH} ppm："
+                        f"{prediction.minutes_to_high:.2f} 分鐘\n"
+                        f"R²：{prediction.r_squared:.2f}（{prediction.sample_count} 筆）\n"
+                        "以啟動前趨勢估計，並非換氣後的實際結果。"
+                    ),
+                    "inline": False,
+                }
+            )
 
         try:
             response = requests.post(

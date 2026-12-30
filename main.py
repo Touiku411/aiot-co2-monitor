@@ -6,6 +6,7 @@ from contextlib import ExitStack
 from src.sensor import CO2Sensor
 from src.fan import Fan
 from src.controller import CO2Controller
+from src.predictor import CO2Predictor
 from src.data_logger import DataLogger
 from src.worker import LLMWorker
 from src.config import POLL_INTERVAL
@@ -28,6 +29,7 @@ def main():
         stack.callback(fan.close)
 
         controller = CO2Controller(fan)
+        predictor = CO2Predictor()
 
         print("\n智慧 CO2 監控系統已啟動\n")
 
@@ -38,9 +40,27 @@ def main():
 
                 if data is not None:
 
-                    event = controller.update(data.co2)
+                    sample_time = time.monotonic()
+                    prediction = predictor.update(
+                        data.co2, fan.is_on, now=sample_time
+                    )
+                    event = controller.update(
+                        data.co2, prediction, now=sample_time
+                    )
 
-                    logger.write(data, fan.is_on)
+                    if prediction is not None:
+                        eta = prediction.minutes_to_high
+                        eta_text = f"{eta:.2f} min" if eta is not None else "--"
+                        print(
+                            f"[PREDICT] {prediction.slope_ppm_min:+.1f} ppm/min | "
+                            f"R²: {prediction.r_squared:.2f} | "
+                            f"ETA: {eta_text}"
+                        )
+
+                    if event:
+                        predictor.reset()
+
+                    logger.write(data, fan.is_on, event, prediction)
 
                     status = "ON" if fan.is_on else "OFF"
 
@@ -59,7 +79,10 @@ def main():
                         worker.submit(
                             data,
                             fan.is_on,
-                            event
+                            event,
+                            prediction=(
+                                prediction if event == "FAN_PREDICTED_ON" else None
+                            )
                         )
 
                 time.sleep(POLL_INTERVAL)

@@ -8,6 +8,7 @@
 - 即時監測 CO₂ 濃度、溫度及濕度
 - GPIO 自動控制風扇
 - 雙門檻遲滯控制
+- CO₂ 線性迴歸趨勢預測與提前換氣
 - CSV 歷史數據紀錄
 - Ollama 本地 LLM 環境分析
 - 多執行緒非同步推理
@@ -64,15 +65,47 @@
 |---|---|---|
 | ≥ 1000 ppm | 30 秒 | 啟動風扇 |
 | ≤ 800 ppm | 30 秒 | 停止風扇 |
-| 800～1000 ppm 之間 | 不限 | 維持原本狀態 |
+| 800～1000 ppm 之間 | 不限 | 原則上維持原本狀態，符合預測條件時可提前啟動 |
 
 控制參數可於 `src/config.py` 修改。
+
+### CO₂ 趨勢預測
+
+`src/predictor.py` 使用風扇關閉時最近 180 秒的連續取樣，
+以實際取樣時間和 CO₂ 濃度進行最小平方法線性迴歸，
+計算每分鐘變化量（ppm/min）及趨勢擬合程度 R²。
+資料至少需涵蓋 150 秒、20 筆有效取樣，感測間隔超過 15 秒或風扇狀態切換時重新收集。
+
+預估時間 =（啟動門檻 − 最新實測 CO₂）/ 迴歸上升速率。
+
+範例：過去 3 分鐘從 780 ppm 上升到 900 ppm，平均上升 40 ppm/min，
+在趨勢持續不變的假設下，預計 2.5 分鐘後到達 1000 ppm。
+
+預設提前排風條件（全部符合才啟動）：
+
+| 參數 | 預設值 |
+|---|---|
+| 啟用預測控制 `PREDICTION_ENABLED` | True |
+| 目前 CO₂（未到正常啟動門檻） | ≥ 900 且 < 1000 ppm |
+| 上升速率 | ≥ 10 ppm/min |
+| R² | ≥ 0.7 |
+| 預估到達 1000 ppm 的時間 | 0～3 分鐘（須大於 0） |
+
+提前啟動時產生 `FAN_PREDICTED_ON` 事件，背景執行緒將啟動前的預測數據交給 Ollama，並發送 Discord 趨勢預警。
+LLM 不參與預測計算或控制決策。正常啟動及停止仍保留原本的 1000/800 ppm、30 秒遲滯控制。
+
+CSV 在原有欄位之後額外紀錄事件、CO₂ 變化速率、預估到達門檻時間、R²、取樣數和時間跨度；資料不足時留空。
+將 `PREDICTION_ENABLED` 設為 `False` 可保留趨勢紀錄，但關閉提前排風，方便在相同條件下比較兩種控制策略。
+
+預測假設短期趨勢持續，並非保證未來濃度；風扇啟動後的實際換氣效果須透過實驗驗證。
 
 ## 系統架構
 
 ```mermaid
 flowchart TD
     A[SCD40] --> B[main.py]
+    B --> P[CO2 Predictor]
+    P --> C
     B --> C[CO2 Controller]
     C --> D[L9110 Fan]
     B --> E[CSV Logger]
@@ -133,6 +166,9 @@ uv run python -m tests.llm_test
 
 # Discord Webhook
 uv run python -m tests.notifier_test
+
+# CO2 趨勢預測及控制邏輯（不需要硬體）
+uv run python -m unittest tests.test_predictor
 ```
 
 ## 專案結構
@@ -146,6 +182,7 @@ aiot-co2-monitor/
 │   ├── sensor.py
 │   ├── fan.py
 │   ├── controller.py
+│   ├── predictor.py
 │   ├── data_logger.py
 │   ├── llm.py
 │   ├── worker.py

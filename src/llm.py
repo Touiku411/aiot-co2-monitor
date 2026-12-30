@@ -27,7 +27,7 @@ class AirQualityLLM:
         else:
             return "CO2濃度低於或等於停止門檻"
 
-    def analyze(self, data, fan_on):
+    def analyze(self, data, fan_on, prediction=None):
 
         quality = self.classify(data.co2)
 
@@ -45,7 +45,19 @@ class AirQualityLLM:
 5. 不得建議使用一般空氣清淨機降低CO2。
 6. 不得捏造數據。
 7. 回答簡潔，不超過80字。
+8. 若有提供提前排風的預測資訊，僅說明系統已做出的決策。
+9. 預測是啟動前的統計估計，不代表風扇啟動後的實際結果。
 """
+
+        prediction_text = ""
+        if prediction is not None and prediction.minutes_to_high is not None:
+            prediction_text = (
+                "\n系統已依趨勢提前啟動風扇。"
+                f"啟動前上升速率：{prediction.slope_ppm_min:.1f} ppm/分鐘；"
+                f"若原趨勢持續，估計 {prediction.minutes_to_high:.2f} 分鐘"
+                f"達到 {CO2_HIGH} ppm。"
+                "不要自行重新計算或保證預測結果。\n"
+            )
 
         prompt = f"""
 CO2濃度：{data.co2} ppm
@@ -53,6 +65,7 @@ CO2濃度：{data.co2} ppm
 濕度：{data.humidity:.1f} %
 空氣品質判定：{quality}
 風扇目前狀態：{status}
+{prediction_text}
 
 請依照以下格式回答：
 
