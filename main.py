@@ -1,4 +1,5 @@
 
+import argparse
 import time
 
 from contextlib import ExitStack
@@ -10,9 +11,10 @@ from src.predictor import CO2Predictor
 from src.data_logger import DataLogger
 from src.worker import LLMWorker
 from src.config import POLL_INTERVAL
+from src.web_dashboard import DashboardState, DashboardServer, DEFAULT_HOST, DEFAULT_PORT
 
 
-def main():
+def main(*, web=False, web_host=DEFAULT_HOST, web_port=DEFAULT_PORT):
 
     with ExitStack() as stack:
 
@@ -22,7 +24,21 @@ def main():
         logger = DataLogger()
         stack.callback(logger.close)
 
-        worker = LLMWorker()
+        dashboard = DashboardState() if web else None
+        if dashboard is not None:
+            try:
+                web_server = DashboardServer(dashboard, web_host, web_port)
+            except (OSError, ValueError) as exc:
+                print(f"[WEB] 啟動失敗，繼續本機監控：{exc}")
+                dashboard = None
+            else:
+                stack.callback(web_server.close)
+                web_server.start()
+
+        worker = (
+            LLMWorker(on_result=dashboard.complete_analysis)
+            if dashboard is not None else LLMWorker()
+        )
         stack.callback(worker.close)
 
         fan = Fan()
@@ -62,6 +78,9 @@ def main():
 
                     logger.write(data, fan.is_on, event, prediction)
 
+                    if dashboard is not None:
+                        dashboard.record(data, fan.is_on, event, prediction)
+
                     status = "ON" if fan.is_on else "OFF"
 
                     print(
@@ -76,7 +95,7 @@ def main():
                     if event:
                         print(f"[EVENT] {event}")
 
-                        worker.submit(
+                        submitted = worker.submit(
                             data,
                             fan.is_on,
                             event,
@@ -84,6 +103,8 @@ def main():
                                 prediction if event == "FAN_PREDICTED_ON" else None
                             )
                         )
+                        if dashboard is not None and not submitted:
+                            dashboard.mark_queue_full(data, event)
 
                 time.sleep(POLL_INTERVAL)
 
@@ -92,5 +113,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="智慧 CO2 監控系統")
+    parser.add_argument("--web", action="store_true", help="啟用唯讀 Web 監控介面")
+    parser.add_argument("--web-host", default=DEFAULT_HOST, help="監控網頁綁定位址")
+    parser.add_argument("--web-port", type=int, default=DEFAULT_PORT, help="監控網頁連接埠")
+    args = parser.parse_args()
+    main(web=args.web, web_host=args.web_host, web_port=args.web_port)
 

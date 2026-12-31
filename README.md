@@ -13,6 +13,7 @@
 - Ollama 本地 LLM 環境分析
 - 多執行緒非同步推理
 - Discord 即時通知
+- 可選的 Web 即時監控介面（本機／可信任區網，唯讀）
 
 ## 硬體設備
 
@@ -152,6 +153,49 @@ DISCORD_WEBHOOK_URL=你的Webhook網址
 uv run main.py
 ```
 
+## Web 即時監控介面
+
+支援即時 CO₂、溫度、濕度、風扇狀態、最近 30 分鐘曲線、預測資訊、最近 20 筆控制事件及 Ollama 分析。Web 服務使用 Python 標準函式庫，不需要額外安裝套件；原本 `uv run main.py` 的行為不變。
+
+### 透過 SSH 安全查看（建議）
+
+在 Raspberry Pi 上執行：
+
+```bash
+uv run main.py --web
+```
+
+預設只監聽本機 `127.0.0.1:8765`。從筆電另外開啟終端機，將下列 `raspberrypi` 替換成可 SSH 連線的主機名稱或 IP：
+
+```bash
+ssh -N -L 8765:127.0.0.1:8765 touiku@raspberrypi
+```
+
+維持 SSH 連線並在筆電瀏覽器開啟 `http://127.0.0.1:8765`。
+
+### Demo：同區域網路的裝置直接查看
+
+在可信任的區域網路（例如私人手機熱點）中，可明確允許其他裝置連線：
+
+```bash
+uv run main.py --web --web-host 0.0.0.0
+hostname -I
+```
+
+於同網路的手機或筆電開啟 `http://<Pi的IP>:8765`。
+
+注意：此 Web 介面唯讀、未設帳號密碼及 HTTPS；請勿轉送至公網、部署到公開伺服器或在不可信任的學校公用網路開放所有介面。遇到隔離網段可使用 SSH 通道；若 8765 被占用，可用 `--web-port 8766` 修改，並同步調整瀏覽器網址及 SSH 轉送埠。若 Web 啟動失敗，系統會提示錯誤並繼續本機監控。
+
+### 不接硬體的模擬展示
+
+```bash
+uv run python -m src.web_dashboard --demo
+```
+
+在同台電腦開啟 `http://127.0.0.1:8765`。此模式明確標示模擬資料，不存取實體 GPIO、感測器、Ollama 或 Discord，也不會寫入正式 CSV。
+
+網頁每 2 秒向 Pi 的 JSON API 讀取狀態，感測資料仍由 SCD40 原本的更新頻率提供。最近 30 分鐘資料保存在本次程序的記憶體，重啟後清空；歷史 CSV 仍保存於 logs/。風扇運轉狀態表示 GPIO 控制指令，而非實際轉速回授。風扇運轉期間的不適用預測會留空；提前啟動事件顯示的是啟動前的估計。感測或網路中斷時頁面顯示最後已知資料及警告，不會偽裝為即時值。
+
 ## 獨立模組測試
 
 ```bash
@@ -167,8 +211,8 @@ uv run python -m tests.llm_test
 # Discord Webhook
 uv run python -m tests.notifier_test
 
-# CO2 趨勢預測及控制邏輯（不需要硬體）
-uv run python -m unittest tests.test_predictor
+# CO2 趨勢預測、控制邏輯及 Web API（不需要硬體）
+uv run python -m unittest tests.test_predictor tests.test_web_dashboard
 ```
 
 ## 專案結構
@@ -186,7 +230,9 @@ aiot-co2-monitor/
 │   ├── data_logger.py
 │   ├── llm.py
 │   ├── worker.py
-│   └── notifier.py
+│   ├── notifier.py
+│   ├── web_dashboard.py
+│   └── web/              # HTML、CSS、JavaScript
 ├── tests/
 ├── logs/
 ├── .env.example

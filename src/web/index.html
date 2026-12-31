@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>AIoT CO₂ Monitor</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <div>
+        <p class="eyebrow">Raspberry Pi 5 · SCD40</p>
+        <h1>CO₂ 監控系統</h1>
+      </div>
+      <div class="top-status">
+        <span class="connection" id="connection" role="status"><span class="status-dot"></span><span id="connection-text">連線中</span></span>
+        <span class="last-updated" id="updated">等待感測資料</span>
+      </div>
+    </div>
+  </header>
+  <main class="layout">
+    <div id="demo-banner" class="notice demo" hidden>模擬資料模式：非實體感測器、風扇或 Ollama 的實測結果。</div>
+    <div id="warning" class="notice" role="status" hidden></div>
+    <section class="metrics" aria-label="即時感測資料">
+      <article class="metric co2-card">
+        <div class="metric-label">CO₂ 濃度</div>
+        <div class="reading"><span id="co2">—</span><span class="unit">ppm</span></div>
+        <p id="co2-status" class="metric-meta">等待取樣</p>
+      </article>
+      <article class="metric">
+        <div class="metric-label">溫度</div>
+        <div class="reading"><span id="temperature">—</span><span class="unit">°C</span></div>
+        <p class="metric-meta">SCD40</p>
+      </article>
+      <article class="metric">
+        <div class="metric-label">相對濕度</div>
+        <div class="reading"><span id="humidity">—</span><span class="unit">%</span></div>
+        <p class="metric-meta">SCD40</p>
+      </article>
+      <article class="metric fan-card" id="fan-card">
+        <div class="metric-label">風扇狀態</div>
+        <div class="reading fan-reading" id="fan">—</div>
+        <p id="fan-meta" class="metric-meta">GPIO 控制</p>
+      </article>
+    </section>
+
+    <div class="dashboard-grid">
+      <section class="panel chart-panel">
+        <div class="panel-head">
+          <div><h2>CO₂ 濃度趨勢</h2><p id="chart-caption">本次監控工作階段</p></div>
+          <label class="select-label">時間範圍
+            <select id="range">
+              <option value="300">最近 5 分鐘</option>
+              <option value="900">最近 15 分鐘</option>
+              <option value="1800" selected>最近 30 分鐘</option>
+            </select>
+          </label>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="trend-chart" role="img" aria-label="CO₂ 濃度隨時間變化曲線"></canvas>
+          <div id="chart-empty" class="chart-empty">等待感測資料</div>
+        </div>
+        <div class="legend" aria-label="圖例">
+          <span><i class="legend-line co2"></i>CO₂</span>
+          <span><i class="legend-line high"></i><span id="high-legend">啟動門檻</span></span>
+          <span><i class="legend-line low"></i><span id="low-legend">停止門檻</span></span>
+          <span><i class="legend-swatch"></i>風扇運轉期間</span>
+        </div>
+      </section>
+
+      <div class="side">
+        <section class="panel prediction-panel">
+          <div class="panel-head"><div><h2>濃度預測</h2><p>線性迴歸</p></div><span id="prediction-badge" class="tag neutral">等待資料</span></div>
+          <div class="forecast">
+            <div class="forecast-label" id="eta-label">預估到達啟動門檻</div>
+            <div class="forecast-value" id="eta">—</div>
+          </div>
+          <dl class="data-pairs">
+            <div><dt>CO₂ 變化速率</dt><dd id="slope">—</dd></div>
+            <div><dt>R²</dt><dd id="r2">—</dd></div>
+            <div><dt>有效取樣</dt><dd id="samples">—</dd></div>
+          </dl>
+          <p class="detail-note" id="prediction-note">風扇停止期間累積有效取樣後才會計算預測。</p>
+        </section>
+        <section class="panel analysis-panel">
+          <div class="panel-head"><div><h2>Ollama 空氣品質分析</h2><p>最近一次風扇事件</p></div><span id="analysis-badge" class="tag neutral">尚無事件</span></div>
+          <p class="analysis-text" id="analysis">風扇狀態改變時，將由本機模型產生分析及通風建議。</p>
+          <p class="detail-note" id="analysis-meta"></p>
+        </section>
+      </div>
+
+      <section class="panel events-panel">
+        <div class="panel-head"><div><h2>風扇控制事件</h2><p>最近 20 筆</p></div></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>時間</th><th>事件</th><th>CO₂</th><th>風扇</th><th>啟動前預估</th></tr></thead>
+            <tbody id="events"><tr><td colspan="5" class="empty-cell">尚無風扇控制事件</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="panel config-panel">
+        <h2>控制設定</h2>
+        <dl class="data-pairs">
+          <div><dt>啟動門檻</dt><dd id="high">—</dd></div>
+          <div><dt>停止門檻</dt><dd id="low">—</dd></div>
+          <div><dt>持續時間</dt><dd id="delay">—</dd></div>
+          <div><dt>提前啟動</dt><dd id="predict-enabled">—</dd></div>
+        </dl>
+        <p class="detail-note">本頁唯讀。風扇啟停由 Raspberry Pi 程式自行判斷。</p>
+      </section>
+    </div>
+    <footer>第八組 · AIoT CO₂ Monitor <span>每 2 秒更新網頁，實際取樣依感測器為準。</span></footer>
+  </main>
+</body>
+</html>

@@ -8,7 +8,8 @@ from .notifier import DiscordNotifier
 
 class LLMWorker:
 
-    def __init__(self):
+    def __init__(self, on_result=None):
+        self.on_result = on_result
         self.llm = AirQualityLLM()
         self.notifier = DiscordNotifier()
         self.tasks = queue.Queue(maxsize=10)
@@ -39,6 +40,14 @@ class LLMWorker:
             print("[WORKER] 任務佇列已滿")
             return False
 
+    def _report_result(self, data, event, result, elapsed):
+        if self.on_result is None:
+            return
+        try:
+            self.on_result(data, event, result, elapsed)
+        except Exception as e:
+            print(f"[WORKER] Web 狀態更新失敗：{type(e).__name__}")
+
     def _run(self):
 
         while not self.stop_event.is_set():
@@ -51,6 +60,8 @@ class LLMWorker:
             except queue.Empty:
                 continue
 
+            reported = False
+            start = time.monotonic()
             try:
                 print(f"\n[LLM] 開始分析：{event}")
 
@@ -63,6 +74,8 @@ class LLMWorker:
                 )
 
                 elapsed = time.monotonic() - start
+                self._report_result(data, event, result, elapsed)
+                reported = True
 
                 self.notifier.send(
                     data=data,
@@ -83,6 +96,8 @@ class LLMWorker:
                     )
 
             except Exception as e:
+                if not reported:
+                    self._report_result(data, event, None, time.monotonic() - start)
                 print(f"[WORKER] 發生錯誤：{e}")
 
             finally:
