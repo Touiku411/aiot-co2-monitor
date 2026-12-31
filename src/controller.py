@@ -1,4 +1,3 @@
-
 import time
 
 from .config import (
@@ -16,43 +15,60 @@ from .config import (
 
 class CO2Controller:
 
-    def __init__(self, fan):
+    def __init__(self, fan, settings=None):
+
+        self.settings = settings or {}
         self.fan = fan
         self.condition_start = None
         self.last_sample = None
 
     def update(self, co2, prediction=None, *, now=None):
+
         if now is None:
             now = time.monotonic()
 
-        # 避免感測器中斷後繼續累計時間
+        high = self.settings.get("co2_high", CO2_HIGH)
+        low = self.settings.get("co2_low", CO2_LOW)
+        delay = self.settings.get("control_delay", CONTROL_DELAY)
+
+        enabled = self.settings.get(
+            "prediction_enabled",
+            PREDICTION_ENABLED,
+        )
+
+        minimum = self.settings.get(
+            "prediction_min_co2",
+            PREDICTION_MIN_CO2,
+        )
+
         if self.last_sample is not None:
+
             if now - self.last_sample > SENSOR_TIMEOUT:
                 self.condition_start = None
 
         self.last_sample = now
 
-        # 只有未超過啟動門檻、風扇關閉且趨勢可信時才提前排風。
-        # 到達 1000 ppm 後仍沿用原本的 30 秒延遲控制。
         if (
-            PREDICTION_ENABLED
+            enabled
             and not self.fan.is_on
-            and CO2_LOW < co2 < CO2_HIGH
-            and co2 >= PREDICTION_MIN_CO2
+            and low < co2 < high
+            and co2 >= minimum
             and prediction is not None
             and prediction.slope_ppm_min >= PREDICTION_MIN_SLOPE
             and prediction.r_squared >= PREDICTION_MIN_R2
             and prediction.minutes_to_high is not None
-            and 0 < prediction.minutes_to_high <= PREDICTION_HORIZON_MINUTES
+            and 0 < prediction.minutes_to_high
+                <= PREDICTION_HORIZON_MINUTES
         ):
             self.condition_start = None
             self.fan.on()
+
             return "FAN_PREDICTED_ON"
 
         if self.fan.is_on:
-            condition = co2 <= CO2_LOW
+            condition = co2 <= low
         else:
-            condition = co2 >= CO2_HIGH
+            condition = co2 >= high
 
         if not condition:
             self.condition_start = None
@@ -63,12 +79,9 @@ class CO2Controller:
 
         elapsed = now - self.condition_start
 
-        print(
-            f"[CTRL] 計時："
-            f"{elapsed:.1f}/{CONTROL_DELAY} 秒"
-        )
+        print(f"[CTRL] 計時：{elapsed:.1f}/{delay} 秒")
 
-        if elapsed < CONTROL_DELAY:
+        if elapsed < delay:
             return None
 
         self.condition_start = None
@@ -79,4 +92,3 @@ class CO2Controller:
 
         self.fan.on()
         return "FAN_ON"
-

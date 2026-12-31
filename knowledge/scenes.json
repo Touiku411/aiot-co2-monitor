@@ -1,0 +1,61 @@
+[
+    {
+        "id": "oyster_mushroom",
+        "name": "平菇出菇期環境原型",
+        "priority": 100,
+        "keywords": ["平菇", "蠔菇", "oyster mushroom"],
+        "required_context": [
+            {
+                "keywords": ["出菇期", "子實體", "fruiting"],
+                "question": "請問目前處於菌絲生長期還是出菇期？"
+            },
+            {
+                "keywords": ["demo", "模擬", "原型", "控制實驗"],
+                "question": "是否僅用於原型控制實驗？目前尚無足夠依據提供實際栽培策略。"
+            }
+        ],
+        "excluded_keywords": ["菌絲期", "發菌期"],
+        "knowledge": [
+            "菌絲生長期與出菇期的換氣需求不同。",
+            "部分平菇出菇研究將CO2控制在1000 ppm以下。",
+            "過度排風可能影響環境濕度。",
+            "目前設備只能監測濕度，無法主動加濕。",
+            "以下limits是本專題的模擬實驗範圍，不是實際栽培標準。"
+        ],
+        "limits": {
+            "co2_high": [900, 950],
+            "co2_low": [600, 750],
+            "control_delay": [0, 60],
+            "prediction_window_seconds": [120, 300],
+            "prediction_lead_ppm": [50, 100]
+        },
+        "sources": [
+            "https://kmweb.moa.gov.tw/theme_data.php?id=54729&sub_theme=variety&theme=news",
+            "https://bioresources.cnr.ncsu.edu/wp-content/uploads/2026/08/BioRes_21_4_10187_Uyanik_CAA_Use_Oak_Acorn_Oyster_Mushroom_Cultivation_Media_26079.pdf"
+        ]
+    },
+    {
+        "id": "experimental_box",
+        "name": "CO2控制實驗箱",
+        "priority": 10,
+        "keywords": ["實驗箱", "透明箱", "控制實驗", "模擬箱"],
+        "required_context": [],
+        "excluded_keywords": [],
+        "knowledge": [
+            "使用雙門檻控制避免風扇頻繁啟停。",
+            "控制器可以根據上升趨勢提前排風。",
+            "控制參數應根據反應速度與穩定性需求決定。",
+            "以下limits僅為本專題的實驗設定範圍。"
+        ],
+        "limits": {
+            "co2_high": [1000, 1200],
+            "co2_low": [700, 850],
+            "control_delay": [0, 120],
+            "prediction_window_seconds": [120, 300],
+            "prediction_lead_ppm": [50, 100]
+        },
+        "sources": [
+            "本專題原型控制實驗設計"
+        ]
+    }
+]

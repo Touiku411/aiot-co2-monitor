@@ -57,8 +57,8 @@ class DashboardState:
         self._last_reading_at = None
         self._analysis = None
         self._last_event_id = 0
-
-    def record(self, data, fan_on, event=None, prediction=None, *, wall_time=None):
+        self._scene_settings = {}
+    def record(self, data, fan_on, event=None, prediction=None, *, wall_time=None, scene_settings=None,):
         now = time.time() if wall_time is None else float(wall_time)
         reading = {
             "timestamp": str(data.timestamp),
@@ -71,7 +71,20 @@ class DashboardState:
         prediction_data = _prediction_dict(prediction)
         reading["prediction"] = prediction_data
         with self._lock:
+            if scene_settings is not None:
+
+                if (
+                    self._scene_settings
+                    and self._scene_settings.get("scene_revision")
+                        != scene_settings["scene_revision"]
+                ):
+                    self._history.clear()
+                    self._events.clear()
+                    self._analysis = None
+
+                self._scene_settings = dict(scene_settings)
             self._latest = reading
+
             self._last_reading_at = time.monotonic()
             # Keep chart data separate from prediction metadata.
             self._history.append({k: v for k, v in reading.items() if k != "prediction"})
@@ -162,6 +175,8 @@ class DashboardState:
                     "sensor_timeout": SENSOR_TIMEOUT,
                     "history_seconds": HISTORY_SECONDS,
                 },
+                "history_seconds": HISTORY_SECONDS,
+                **self._scene_settings,
             }
 
 
@@ -256,11 +271,11 @@ class DashboardServer:
 
 
 def run_demo(host, port):
-    """Explicit synthetic data for viewing the dashboard without Pi hardware."""
-    from .predictor import CO2Predictor
-    from .controller import CO2Controller
+
+    from .scene_runtime import SceneRuntime
 
     class DemoFan:
+
         is_on = False
 
         def on(self):
@@ -271,46 +286,71 @@ def run_demo(host, port):
 
     state = DashboardState(demo=True)
     fan = DemoFan()
-    predictor = CO2Predictor()
-    controller = CO2Controller(fan)
+
+    runtime = SceneRuntime(fan)
+
     co2 = 700
     base_wall = time.time() - 240
     base_mono = time.monotonic() - 240
 
     def tick(wall, monotonic):
+
         nonlocal co2
-        co2 = max(680, co2 - 5) if fan.is_on else co2 + 5
+
+        co2 = max(400, co2 - 5) if fan.is_on else co2 + 5
+
         data = SimpleNamespace(
-            timestamp=datetime.fromtimestamp(wall).isoformat(timespec="seconds"),
+            timestamp=datetime.fromtimestamp(wall).isoformat(
+                timespec="seconds"
+            ),
             co2=co2,
             temperature=24.6,
             humidity=61.2,
         )
-        prediction = predictor.update(co2, fan.is_on, now=monotonic)
-        event = controller.update(co2, prediction, now=monotonic)
+
+        prediction, event = runtime.update(
+            co2,
+            now=monotonic,
+        )
+
+        state.record(
+            data,
+            fan.is_on,
+            event,
+            prediction,
+            wall_time=wall,
+            scene_settings=runtime.settings,
+        )
+
         if event:
-            predictor.reset()
-        state.record(data, fan.is_on, event, prediction, wall_time=wall)
-        if event:
+
             state.complete_analysis(
-                data, event,
-                "模擬分析：依據濃度變化調整換氣，並觀察後續 CO₂ 趨勢。\n此內容並非 Ollama 實際輸出。",
+                data,
+                event,
+                "模擬分析：依據濃度變化調整換氣，"
+                "並觀察後續 CO₂ 趨勢。"
+                "\n此內容並非 Ollama 實際輸出。",
                 1.2,
             )
 
     for i in range(49):
         tick(base_wall + i * 5, base_mono + i * 5)
+
     server = DashboardServer(state, host, port).start()
-    print("[WEB] 模擬資料模式：不存取實體感測器、GPIO 或 Ollama。")
+
+    print("[WEB] 模擬資料模式")
+
     try:
+
         while True:
             time.sleep(5)
             tick(time.time(), time.monotonic())
+
     except KeyboardInterrupt:
         pass
+
     finally:
         server.close()
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="CO₂ Dashboard 模擬模式")

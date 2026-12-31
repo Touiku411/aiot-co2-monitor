@@ -30,7 +30,8 @@ LOG_DIR = BASE_DIR / "logs"
 
 # Ollama（預留）
 OLLAMA_URL = "http://localhost:11434"
-OLLAMA_MODEL = "qwen2.5:1.5b"
+# OLLAMA_MODEL = "qwen2.5:1.5b"
+OLLAMA_MODEL = "qwen2.5:3b"
 OLLAMA_TIMEOUT = 120
 OLLAMA_MAX_TOKENS = 150
 

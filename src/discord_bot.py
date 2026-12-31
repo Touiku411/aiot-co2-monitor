@@ -11,6 +11,9 @@ from src.ask_llm import ask_air_quality
 from src.trend import analyze_trend
 from src.chart import generate_chart
 
+from src.scene_llm import generate_scene
+from src.scene_config import save_scene
+
 chart_lock = asyncio.Lock()
 ask_lock = asyncio.Lock()
 
@@ -351,6 +354,237 @@ async def chart(
             print(f"[CHART] 圖表產生失敗：{e}")
 
             await interaction.followup.send("圖表產生失敗。")
+
+class SceneConfirm(discord.ui.View):
+
+    def __init__(self, owner_id, scene):
+        super().__init__(timeout=180)
+
+        self.owner_id = owner_id
+        self.scene = scene
+        self.used = False
+
+    async def interaction_check(self, interaction):
+
+        allowed = (
+            interaction.user.id == self.owner_id
+            and interaction.permissions.manage_guild
+        )
+
+        if not allowed:
+            await interaction.response.send_message(
+                "你沒有權限操作此設定。",
+                ephemeral=True,
+            )
+
+        return allowed
+
+    @discord.ui.button(
+        label="確認設定",
+        style=discord.ButtonStyle.success,
+    )
+    async def confirm(self, interaction, button):
+
+        if self.used:
+            await interaction.response.send_message(
+                "此設定已處理。",
+                ephemeral=True,
+            )
+            return
+
+        self.used = True
+        await interaction.response.defer()
+
+        try:
+            await asyncio.to_thread(save_scene, self.scene)
+
+            await interaction.edit_original_response(
+                content="場景已儲存，監控系統將於下一筆有效取樣時自動套用。",
+                view=None,
+            )
+
+        except (OSError, ValueError):
+            await interaction.edit_original_response(
+                content="場景儲存失敗。",
+                view=None,
+            )
+
+        self.stop()
+
+    @discord.ui.button(
+        label="取消",
+        style=discord.ButtonStyle.secondary,
+    )
+    async def cancel(self, interaction, button):
+
+        self.used = True
+
+        await interaction.response.edit_message(
+            content="已取消場景設定。",
+            view=None,
+        )
+
+        self.stop()
+
+@bot.tree.command(
+    name="create_scene",
+    description="透過 AI 與知識庫建立環境控制場景",
+    guild=GUILD,
+)
+@app_commands.describe(
+    description="描述使用環境與控制需求"
+)
+async def create_scene(
+    interaction: discord.Interaction,
+    description: str,
+):
+
+    # 權限檢查
+    if not interaction.permissions.manage_guild:
+        await interaction.response.send_message(
+            "只有管理員可以建立控制場景。",
+            ephemeral=True,
+        )
+        return
+
+    # 輸入檢查
+    if not description.strip() or len(description) > 300:
+        await interaction.response.send_message(
+            "請輸入1～300字的環境描述。",
+            ephemeral=True,
+        )
+        return
+
+    await interaction.response.defer(
+        thinking=True,
+        ephemeral=True,
+    )
+
+    # 避免同時執行多個 LLM 任務
+    if ask_lock.locked():
+        await interaction.followup.send(
+            "AI 正在處理其他問題，請稍後再試。"
+        )
+        return
+
+    async with ask_lock:
+
+        try:
+            print("[SCENE] 開始分析場景")
+
+            result = await asyncio.to_thread(
+                generate_scene,
+                description,
+            )
+
+            # 資訊不足
+            if result["status"] == "clarify":
+
+                embed = discord.Embed(
+                    title="需要補充場景資訊",
+                    description=result.get(
+                        "question",
+                        "請補充環境用途及控制需求。",
+                    ),
+                    color=discord.Color.orange(),
+                )
+
+                await interaction.followup.send(
+                    embed=embed
+                )
+                return
+
+            if result["status"] != "propose":
+                raise ValueError("未知的場景生成狀態")
+
+            scene = result["scene"]
+
+            # 建立 Discord Embed
+            embed = discord.Embed(
+                title=scene["name"],
+                description=description,
+                color=discord.Color.blue(),
+            )
+
+            fields = {
+                "啟動門檻":
+                    f"{scene['co2_high']} ppm",
+
+                "停止門檻":
+                    f"{scene['co2_low']} ppm",
+
+                "控制延遲":
+                    f"{scene['control_delay']} 秒",
+
+                "預測窗口":
+                    f"{scene['prediction_window_seconds']} 秒",
+
+                "提前排風距離":
+                    f"{scene['prediction_lead_ppm']} ppm",
+
+                "趨勢預測":
+                    "啟用"
+                    if scene["prediction_enabled"]
+                    else "停用",
+            }
+
+            for name, value in fields.items():
+
+                embed.add_field(
+                    name=name,
+                    value=value,
+                    inline=True,
+                )
+
+            # AI 設定理由
+            embed.add_field(
+                name="AI 設定理由",
+                value=result.get("reason") or "未提供理由",
+                inline=False,
+            )
+
+            # 顯示知識庫來源
+            sources = result.get("sources", [])
+
+            if sources:
+
+                embed.add_field(
+                    name="知識庫參考來源",
+                    value="\n".join(sources)[:1024],
+                    inline=False,
+                )
+
+            embed.set_footer(
+                text="AI 建議參數 | 尚未套用 | 非安全標準"
+            )
+
+            # 顯示確認及取消按鈕
+            await interaction.followup.send(
+                embed=embed,
+                view=SceneConfirm(
+                    interaction.user.id,
+                    scene,
+                ),
+            )
+
+            print("[SCENE] 場景生成成功")
+
+        except (
+            requests.RequestException,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as e:
+
+            print(
+                f"[SCENE] {type(e).__name__}: {e}"
+            )
+
+            await interaction.followup.send(
+                "場景生成或參數驗證失敗，"
+                "請確認終端機錯誤訊息。"
+            )
+
 
 if __name__ == "__main__":
     bot.run(TOKEN)

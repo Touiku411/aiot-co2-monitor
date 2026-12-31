@@ -26,7 +26,8 @@ class CO2Prediction:
 class CO2Predictor:
     """只使用風扇關閉期間的連續取樣，估計維持現有趨勢時的到達時間。"""
 
-    def __init__(self):
+    def __init__(self, settings=None):
+        self.settings = settings or {}
         self.samples = deque()
 
     def reset(self):
@@ -36,6 +37,20 @@ class CO2Predictor:
         if now is None:
             now = time.monotonic()
 
+        high = self.settings.get(
+            "co2_high",
+             CO2_HIGH,
+        )
+
+        window = self.settings.get(
+            "prediction_window_seconds",
+            PREDICTION_WINDOW_SECONDS,
+        )
+
+        min_span = self.settings.get(
+            "prediction_min_span_seconds",
+            PREDICTION_MIN_SPAN_SECONDS,
+        )
         if fan_on or not math.isfinite(co2) or co2 <= 0:
             self.reset()
             return None
