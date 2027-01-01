@@ -7,6 +7,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from src.config import SENSOR_TIMEOUT
+from src.device_manager import DeviceManager
 from src.web_dashboard import DashboardServer, DashboardState, HISTORY_SECONDS, MAX_SAMPLES
 
 
@@ -98,7 +99,8 @@ class DashboardStateTests(unittest.TestCase):
 
 class DashboardHTTPTests(unittest.TestCase):
     def setUp(self):
-        self.state = DashboardState()
+        self.devices = DeviceManager()
+        self.state = DashboardState(device_manager=self.devices)
         self.state.record(reading(), False)
         self.server = DashboardServer(self.state, "127.0.0.1", 0).start()
         self.addCleanup(self.server.close)
@@ -125,8 +127,17 @@ class DashboardHTTPTests(unittest.TestCase):
             self.assertEqual(s["latest"]["co2"], 1020)
             self.assertEqual(s["events"][0]["event"], "FAN_ON")
 
+    def test_devices_api_contains_unconnected_entries(self):
+        with self.fetch("/api/status") as response:
+            rows = json.load(response)["devices"]
+        self.assertEqual(len(rows), 4)
+        self.assertFalse(rows[0]["available"])
+        for row in rows[1:]:
+            self.assertEqual(row["source"], "unconnected")
+            self.assertIsNone(row["is_on"])
+
     def test_no_files_or_control_endpoints(self):
-        for path in ["/.env", "/../main.py", "/logs/", "/api/fan"]:
+        for path in ["/.env", "/../main.py", "/logs/", "/api/fan", "/api/devices"]:
             with self.assertRaises(HTTPError) as error:
                 self.fetch(path)
             self.assertEqual(error.exception.code, 404)

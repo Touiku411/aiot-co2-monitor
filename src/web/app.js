@@ -60,10 +60,51 @@ function render(d) {
   set("high",format(c.co2_high)+" ppm");set("low",format(c.co2_low)+" ppm");
   set("delay",format(c.control_delay)+" 秒");
   set("high-legend",format(c.co2_high)+" ppm 啟動門檻");set("low-legend",format(c.co2_low)+" ppm 停止門檻");
+  renderDevices(d.devices);
   renderVentilation(d,isFresh);
   renderAnalysis(d);
   renderEvents(d.events);
   drawChart();
+}
+
+function renderDevices(devices) {
+  const list = $("device-list");
+  list.replaceChildren();
+  if (!Array.isArray(devices) || devices.length === 0) {
+    set("device-count", "等待資料");
+    const waiting = document.createElement("p");
+    waiting.className = "detail-note";
+    waiting.textContent = "尚無設備資料，請確認主程式版本。";
+    list.append(waiting);
+    return;
+  }
+
+  const connected = devices.filter(device => device.source === "physical" && device.available).length;
+  const simulated = devices.filter(device => device.source === "simulated" && device.available).length;
+  set("device-count", transportConnected
+    ? (connected + " 個實體 · " + simulated + " 個模擬") : "連線中斷");
+  for (const device of devices) {
+    const card = document.createElement("article");
+    card.className = "device-item";
+    const name = document.createElement("h3");
+    name.textContent = device.name;
+    const badge = document.createElement("span");
+    const state = document.createElement("p");
+    state.className = "device-state";
+    if (!device.available) {
+      badge.className = "tag neutral";
+      badge.textContent = "未連接";
+      state.textContent = "預留擴充";
+    } else {
+      const on = device.is_on === true;
+      const known = device.is_on === true || device.is_on === false;
+      badge.className = "tag " + (transportConnected && on ? "good" : "neutral");
+      badge.textContent = !transportConnected ? "最後已知" : device.source === "simulated" ? "模擬" : "已連接";
+      state.textContent = known ? (on ? "開啟" : "關閉") : "狀態未知";
+    }
+    card.append(name, badge, state);
+    list.append(card);
+  }
 }
 
 const ventStatuses={

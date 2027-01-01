@@ -176,6 +176,10 @@ class IntegrationTests(unittest.TestCase):
                      patch("src.web_dashboard.time.time", side_effect=lambda: clock[0]), \
                      patch("src.web_dashboard.time.sleep", side_effect=run_ticks):
                     run_demo("localhost", 0, scenario)
+                rows = samples[0]["devices"]
+                self.assertEqual(rows[0]["source"], "simulated")
+                self.assertEqual(rows[0]["is_on"], samples[0]["latest"]["fan_on"])
+                self.assertTrue(all(row["is_on"] is None for row in rows[1:]))
                 assessments = [s["ventilation"] for s in samples if s["ventilation"]]
                 self.assertTrue(any(a["status"] == expected for a in assessments))
                 self.assertEqual(any(a["alerted"] for a in assessments), alerted)

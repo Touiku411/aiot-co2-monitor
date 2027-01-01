@@ -1,8 +1,12 @@
-"""Read-only live dashboard; no GPIO access or additional dependencies."""
+"""Live dashboard and authenticated local command queue; no direct GPIO access."""
 
 import argparse
+import hmac
+import ipaddress
 import json
 import math
+import os
+import sqlite3
 import threading
 import time
 from collections import deque
@@ -13,6 +17,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+from dotenv import dotenv_values
+
+from .device_manager import DeviceManager
+from .scheduler import Scheduler
 from .config import (
     CO2_HIGH, CO2_LOW, CONTROL_DELAY, SENSOR_TIMEOUT,
     VENTILATION_SETTLE_SECONDS, VENTILATION_MIN_SPAN_SECONDS,
@@ -26,6 +34,8 @@ MAX_SAMPLES = 1800
 EVENT_LIMIT = 20
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
+MAX_CONTROL_BODY = 4096
+ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 
 
 def _number(value):
@@ -42,7 +52,11 @@ def _number(value):
 class DashboardState:
     """Small bounded shared state, written by the main loop and LLM worker."""
 
-    def __init__(self, *, demo=False, demo_scenario="normal"):
+    def __init__(self, *, demo=False, demo_scenario="normal",
+                 device_manager=None, control_service=None, scheduler=None):
+        self._device_manager = device_manager
+        self.control_service = control_service
+        self.scheduler = scheduler
         self.demo = bool(demo)
         self.demo_scenario = demo_scenario if demo else None
         self._ventilation = None
@@ -147,6 +161,11 @@ class DashboardState:
             return {
                 "demo": self.demo,
                 "demo_scenario": self.demo_scenario,
+                "devices": self._device_manager.snapshot() if self._device_manager is not None else [],
+                "control": (
+                    self.control_service.snapshot()
+                    if self.control_service is not None else None
+                ),
                 "ventilation": self._ventilation,
                 "latest": latest,
                 "history": list(self._history),
@@ -184,10 +203,17 @@ class _DashboardHTTPServer(ThreadingHTTPServer):
 
 
 class DashboardServer:
-    """Serve fixed static assets and one JSON endpoint, without a writable API."""
+    """Serve static monitoring assets and accept local authenticated commands."""
 
     def __init__(self, state, host=DEFAULT_HOST, port=DEFAULT_PORT):
         self.state = state
+
+        # Use the environment first; otherwise read the existing project .env.
+        # The token is only used on the server and is never included in status.
+        control_token = os.environ.get("CONTROL_API_TOKEN")
+        if control_token is None:
+            control_token = dotenv_values(ENV_PATH).get("CONTROL_API_TOKEN")
+        control_token = (control_token or "").strip()
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/index.html": ("index.html", "text/html; charset=utf-8"),
@@ -226,6 +252,19 @@ class DashboardServer:
                     body = json.dumps(state.snapshot(), ensure_ascii=False,
                                       allow_nan=False, separators=(",", ":")).encode("utf-8")
                     self._send(200, body, "application/json; charset=utf-8")
+                elif path == "/api/schedules":
+                    if not self._authorize_control():
+                        return
+                    if state.scheduler is None:
+                        self._control_error(503, "預約服務尚未啟用")
+                        return
+                    try:
+                        self._send_json(200, {
+                            "ok": True, "demo": state.demo,
+                            **state.scheduler.snapshot(),
+                        })
+                    except sqlite3.Error:
+                        self._control_error(503, "預約資料暫時無法讀取")
                 elif path == "/favicon.ico":
                     self._send(204, b"", "image/x-icon")
                 elif path in content:
@@ -233,8 +272,150 @@ class DashboardServer:
                 else:
                     self._send(404, b"Not found", "text/plain; charset=utf-8")
 
+            def _send_json(self, status, payload):
+                body = json.dumps(
+                    payload, ensure_ascii=False, allow_nan=False,
+                    separators=(",", ":")
+                ).encode("utf-8")
+                self._send(status, body, "application/json; charset=utf-8")
+
+            def _control_error(self, status, message):
+                self._send_json(status, {
+                    "ok": False,
+                    "error": message,
+                    "message": message,
+                })
+
+            def _authorize_control(self):
+                # The dashboard can be accessed over LAN/Tailscale, but
+                # control requests must originate on the Pi itself.
+                if not ipaddress.ip_address(self.client_address[0]).is_loopback:
+                    self._control_error(403, "僅允許本機控制請求")
+                    return False
+
+                if not control_token or state.control_service is None:
+                    self._control_error(503, "控制服務尚未啟用")
+                    return False
+
+                authorization = self.headers.get("Authorization", "")
+                expected = "Bearer " + control_token
+                if not hmac.compare_digest(
+                    authorization.encode("utf-8"), expected.encode("utf-8")
+                ):
+                    self._control_error(401, "控制權杖驗證失敗")
+                    return False
+                return True
+
             def do_POST(self):
-                self._send(405, b"Read-only dashboard", "text/plain; charset=utf-8")
+                path = urlsplit(self.path).path
+                if path not in ("/api/control", "/api/schedules/cancel"):
+                    self._send(405, b"Method not allowed",
+                               "text/plain; charset=utf-8")
+                    return
+                if not self._authorize_control():
+                    return
+
+                if self.headers.get("Transfer-Encoding"):
+                    self._control_error(400, "不支援此請求編碼")
+                    return
+
+                if self.headers.get_content_type() != "application/json":
+                    self._control_error(415, "請使用 application/json")
+                    return
+
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    self._control_error(400, "無效的請求長度")
+                    return
+
+                if length <= 0:
+                    self._control_error(400, "缺少請求內容")
+                    return
+                if length > MAX_CONTROL_BODY:
+                    self._control_error(413, "請求內容過大")
+                    return
+
+                try:
+                    raw = self.rfile.read(length)
+                    if len(raw) != length:
+                        raise ValueError("incomplete request")
+                    payload = json.loads(raw.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError, RecursionError, OSError):
+                    self._control_error(400, "無效的 JSON 請求")
+                    return
+
+                if not isinstance(payload, dict):
+                    self._control_error(400, "JSON 必須為物件")
+                    return
+
+                if path == "/api/schedules/cancel":
+                    if state.scheduler is None:
+                        self._control_error(503, "預約服務尚未啟用")
+                        return
+                    if set(payload) != {"id"}:
+                        self._control_error(400, "取消預約只接受 id")
+                        return
+                    try:
+                        job = state.scheduler.cancel(payload["id"])
+                    except ValueError as exc:
+                        self._control_error(400, str(exc))
+                        return
+                    except sqlite3.Error:
+                        self._control_error(503, "預約資料暫時無法寫入")
+                        return
+                    self._send_json(200, {
+                        "ok": True, "message": "預約已取消",
+                        "schedule": job,
+                    })
+                    return
+
+                if set(payload) - {"device", "action", "minutes", "run_at"}:
+                    self._control_error(400, "包含不支援的控制欄位")
+                    return
+
+                # A scheduled command only writes the queue; it does not enter
+                # the controller until the monitoring loop reaches its time.
+                if "run_at" in payload:
+                    if state.scheduler is None:
+                        self._control_error(503, "預約服務尚未啟用")
+                        return
+                    try:
+                        job = state.scheduler.create(
+                            payload.get("device"),
+                            payload.get("action"),
+                            payload.get("minutes", 5),
+                            payload["run_at"],
+                        )
+                    except ValueError as exc:
+                        self._control_error(400, str(exc))
+                        return
+                    except sqlite3.Error:
+                        self._control_error(503, "預約資料暫時無法寫入")
+                        return
+                    self._send_json(201, {
+                        "ok": True, "message": "預約已建立",
+                        "schedule": job, "demo": state.demo,
+                    })
+                    return
+
+                try:
+                    state.control_service.submit(
+                        payload.get("device"),
+                        payload.get("action"),
+                        payload.get("minutes", 5),
+                    )
+                except ValueError as exc:
+                    self._control_error(400, str(exc))
+                    return
+
+                # Acceptance only: the monitoring loop validates the next
+                # sensor sample and decides whether to execute the command.
+                self._send_json(202, {
+                    "ok": True,
+                    "message": "操作已排入佇列，等待監控迴圈處理",
+                    "control": state.control_service.snapshot(),
+                })
 
         self._server = _DashboardHTTPServer((host, port), Handler)
         self._thread = None
@@ -266,7 +447,7 @@ class DashboardServer:
 
 def run_demo(host, port, scenario="normal"):
     """Explicit synthetic data for viewing the dashboard without Pi hardware."""
-    from .controller import CO2Controller
+    from .control_service import ControlService
     from .ventilation import VentilationMonitor
 
     class DemoFan:
@@ -278,10 +459,19 @@ def run_demo(host, port, scenario="normal"):
         def off(self):
             self.is_on = False
 
-    state = DashboardState(demo=True, demo_scenario=scenario)
+    devices = DeviceManager()
+    fan = devices.attach("fan", DemoFan(), simulated=True)
+    control = ControlService(fan)
+    # Demo schedules are isolated and never persisted in the hardware DB.
+    scheduler = Scheduler()
+    state = DashboardState(
+        demo=True,
+        demo_scenario=scenario,
+        device_manager=devices,
+        control_service=control,
+        scheduler=scheduler,
+    )
     ventilation = VentilationMonitor()
-    fan = DemoFan()
-    controller = CO2Controller(fan)
     co2 = CO2_HIGH - 100
     base_wall = time.time() - 240
     base_mono = time.monotonic() - 240
@@ -295,7 +485,8 @@ def run_demo(host, port, scenario="normal"):
             temperature=24.6,
             humidity=61.2,
         )
-        event = controller.update(co2, now=monotonic)
+        scheduler.dispatch(control, co2, now=wall)
+        event = control.update(co2, now=monotonic)
         assessment, ventilation_event = ventilation.update(co2, fan.is_on, now=monotonic)
         state.record(data, fan.is_on, event, wall_time=wall,
                      ventilation=assessment, ventilation_event=ventilation_event)
@@ -318,6 +509,7 @@ def run_demo(host, port, scenario="normal"):
         pass
     finally:
         server.close()
+        scheduler.close()
 
 
 if __name__ == "__main__":

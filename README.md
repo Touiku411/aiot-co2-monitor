@@ -7,6 +7,7 @@
 
 - 即時監測 CO₂ 濃度、溫度及濕度
 - GPIO 自動控制風扇
+- 統一居家設備管理（風扇已連接，冷氣、暖氣、除濕機預留擴充）
 - 雙門檻遲滯控制
 - 歷史濃度趨勢查詢與換氣成效偵測
 - CSV 歷史數據紀錄
@@ -194,6 +195,21 @@ uv run python -m src.web_dashboard --demo --scenario ineffective
 
 Demo 初始化會預填 4 分鐘模擬歷史；約一分鐘內可觀察到一般下降或成效不足提醒（以有效取樣時間為準）。此模式不會送出 Webhook、不寫正式 CSV，也不操作實體硬體；另一個終端機執行 `uv run python -m src.discord_bot` 仍可透過 `/ventilation` 查詢模擬資料。
 
+## 居家設備管理
+
+`src/device_manager.py` 提供統一的設備介面與設備清單。目前僅排風扇有實體硬體，其餘設備尚未接入，不會被假裝已開啟或操控。
+
+| 設備 ID | 設備 | 實際狀態 |
+|---|---|---|
+| `fan` | 排風扇 | L9110，由原本雙門檻控制器操作 |
+| `air_conditioner` | 冷氣 | 未連接 |
+| `heater` | 暖氣 | 未連接 |
+| `dehumidifier` | 除濕機 | 未連接 |
+
+現有 Web API `/api/status` 新增 `devices` 清單，Web 顯示設備狀態；Discord 新增 `/devices` 唯讀指令。模擬模式只模擬原有排風扇，其餘設備仍未連接。開關值為設備控制狀態，不是實際風量或電器運轉回授。
+
+未來可為其他設備接入符合 `BinaryDevice`（`on()`、`off()`、`is_on`）的通訊轉接器。此版本沒有遠端操作端點、任務排程或 LLM 寫入權限；設備資源仍由主程式管理。
+
 ## 獨立模組測試
 
 ```bash
@@ -223,6 +239,7 @@ aiot-co2-monitor/
 │   ├── config.py
 │   ├── sensor.py
 │   ├── fan.py
+│   ├── device_manager.py # 統一設備管理
 │   ├── controller.py
 │   ├── trend.py         # 歷史趨勢統計（唯讀）
 │   ├── ventilation.py     # 換氣前後趨勢、成效及提醒
