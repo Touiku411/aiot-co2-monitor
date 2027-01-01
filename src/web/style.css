@@ -65,3 +65,11 @@ tbody tr:last-child td{border-bottom:0}.empty-cell{color:var(--muted);padding:16
 footer{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:12px;margin:20px 0 0;flex-wrap:wrap}
 @media(max-width:1000px){.metrics{grid-template-columns:1fr 1fr}.dashboard-grid{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr}.chart-wrap{height:340px}}
 @media(max-width:600px){.top-inner{padding:18px 16px;align-items:flex-start}.layout{padding:16px}.top-status{max-width:45%}h1{font-size:23px}.last-updated{font-size:11px;text-align:right}.metrics{gap:9px;margin-bottom:12px}.metric{padding:14px;min-height:112px}.metric.co2-card{padding-left:12px}.reading{font-size:31px}.unit{font-size:14px}.fan-reading{font-size:24px}.metric-label{font-size:13px}.panel{padding:15px}.dashboard-grid,.side{grid-template-columns:1fr;gap:11px}.chart-wrap{height:285px}.panel-head{margin-bottom:12px}.panel h2{font-size:16px}.legend{gap:8px 12px}footer{font-size:11px}.forecast-value{font-size:25px}}
+
+.ventilation-panel{margin-bottom:16px}
+.vent-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.vent-metrics>div{min-width:0;border-left:2px solid var(--line);padding-left:12px}
+.vent-metrics strong{display:block;font-size:clamp(18px,2.4vw,26px);margin-top:7px;font-variant-numeric:tabular-nums}
+.ventilation-panel .notice{margin:16px 0 0}
+.ventilation-panel .detail-note{margin-bottom:0}
+@media(max-width:700px){.vent-metrics{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:18px}.vent-metrics strong{font-size:19px}}

@@ -47,6 +47,21 @@
       </article>
     </section>
 
+    <section class="panel ventilation-panel" aria-label="換氣成效">
+      <div class="panel-head">
+        <div><h2>智慧換氣成效偵測</h2><p id="vent-phase">等待風扇啟動</p></div>
+        <span id="vent-badge" class="tag neutral">尚無紀錄</span>
+      </div>
+      <div class="vent-metrics">
+        <div><div class="forecast-label">啟動前速率</div><strong id="vent-before">—</strong></div>
+        <div><div class="forecast-label">啟動後速率</div><strong id="vent-after">—</strong></div>
+        <div><div class="forecast-label">相對起始濃度變化</div><strong id="vent-change">—</strong></div>
+        <div><div class="forecast-label" id="vent-eta-label">預估達停止門檻</div><strong id="vent-eta">—</strong></div>
+      </div>
+      <p id="vent-warning" class="notice" role="status" hidden></p>
+      <p id="vent-note" class="detail-note">風扇啟動後累積有效資料，評估 CO₂ 是否持續下降。</p>
+    </section>
+
     <div class="dashboard-grid">
       <section class="panel chart-panel">
         <div class="panel-head">
@@ -93,17 +108,19 @@
       </div>
 
       <section class="panel events-panel">
-        <div class="panel-head"><div><h2>風扇控制事件</h2><p>最近 20 筆</p></div></div>
+        <div class="panel-head"><div><h2>控制與換氣事件</h2><p>最近 20 筆</p></div></div>
         <div class="table-scroll">
           <table>
             <thead><tr><th>時間</th><th>事件</th><th>CO₂</th><th>風扇</th><th>啟動前預估</th></tr></thead>
-            <tbody id="events"><tr><td colspan="5" class="empty-cell">尚無風扇控制事件</td></tr></tbody>
+            <tbody id="events"><tr><td colspan="5" class="empty-cell">尚無控制與換氣事件</td></tr></tbody>
           </table>
         </div>
       </section>
       <section class="panel config-panel">
         <h2>控制設定</h2>
         <dl class="data-pairs">
+          <div><dt>控制模式</dt><dd id="control-mode">—</dd></div>
+          <div><dt>環境基準</dt><dd id="baseline">—</dd></div>
           <div><dt>啟動門檻</dt><dd id="high">—</dd></div>
           <div><dt>停止門檻</dt><dd id="low">—</dd></div>
           <div><dt>持續時間</dt><dd id="delay">—</dd></div>

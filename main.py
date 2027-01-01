@@ -8,6 +8,7 @@ from src.sensor import CO2Sensor
 from src.fan import Fan
 from src.controller import CO2Controller
 from src.predictor import CO2Predictor
+from src.ventilation import VentilationMonitor, STATUS_LABELS
 from src.data_logger import DataLogger
 from src.worker import LLMWorker
 from src.config import POLL_INTERVAL
@@ -46,6 +47,7 @@ def main(*, web=False, web_host=DEFAULT_HOST, web_port=DEFAULT_PORT):
 
         controller = CO2Controller(fan)
         predictor = CO2Predictor()
+        ventilation = VentilationMonitor()
 
         print("\n智慧 CO2 監控系統已啟動\n")
 
@@ -76,10 +78,15 @@ def main(*, web=False, web_host=DEFAULT_HOST, web_port=DEFAULT_PORT):
                     if event:
                         predictor.reset()
 
-                    logger.write(data, fan.is_on, event, prediction)
+                    assessment, ventilation_event = ventilation.update(
+                        data.co2, fan.is_on, now=sample_time
+                    )
+                    logger.write(data, fan.is_on, event, prediction,
+                                 ventilation=assessment, ventilation_event=ventilation_event)
 
                     if dashboard is not None:
-                        dashboard.record(data, fan.is_on, event, prediction)
+                        dashboard.record(data, fan.is_on, event, prediction,
+                                         ventilation=assessment, ventilation_event=ventilation_event)
 
                     status = "ON" if fan.is_on else "OFF"
 
@@ -90,6 +97,20 @@ def main(*, web=False, web_host=DEFAULT_HOST, web_port=DEFAULT_PORT):
                         f"濕度: {data.humidity:.1f}% | "
                         f"FAN: {status}"
                     )
+
+                    if assessment is not None and (assessment.active or event == "FAN_OFF"):
+                        slope = assessment.after_slope
+                        slope_text = f"{slope:+.1f} ppm/min" if slope is not None else "--"
+                        eta = assessment.minutes_to_low
+                        eta_text = f"{eta:.2f} min" if eta is not None else "--"
+                        print(
+                            f"[VENT] {STATUS_LABELS[assessment.status]} | "
+                            f"CO2 變化: {assessment.change_ppm:+.0f} ppm | "
+                            f"速率: {slope_text} | ETA: {eta_text}"
+                        )
+                    if ventilation_event:
+                        print(f"[EVENT] {ventilation_event}")
+                        worker.submit(data, fan.is_on, ventilation_event, ventilation=assessment)
 
                     # 風扇狀態改變時觸發 AI
                     if event:

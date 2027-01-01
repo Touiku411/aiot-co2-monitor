@@ -11,7 +11,7 @@ from .config import (
 
 
 def analyze_trend(data):
-
+    high = data["config"]["co2_high"]
     latest = data["latest"]
     end = latest["time_ms"]
     start = end - PREDICTION_WINDOW_SECONDS * 1000
@@ -54,8 +54,8 @@ def analyze_trend(data):
     prediction = latest.get("prediction") or {}
     eta = prediction.get("minutes_to_high")
 
-    if latest["co2"] >= CO2_HIGH:
-        forecast = f"已達到 {CO2_HIGH} ppm"
+    if latest["co2"] >= high:
+        forecast = f"已達到 {high} ppm"
 
     elif latest["fan_on"]:
         forecast = "排風中，暫不預測達標時間"

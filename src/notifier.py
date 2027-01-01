@@ -5,6 +5,7 @@ import requests
 from pathlib import Path
 from dotenv import load_dotenv
 from .config import CO2_HIGH
+from .ventilation import STATUS_LABELS
 
 
 class DiscordNotifier:
@@ -124,4 +125,39 @@ class DiscordNotifier:
         except requests.RequestException as e:
             # 避免例外訊息洩漏 Webhook URL
             print(f"[DISCORD] 發送失敗：{type(e).__name__}")
+            return False
+
+    def send_ventilation(self, data, assessment):
+        """One deterministic warning per ventilation cycle; not a hardware diagnosis."""
+        if not self.webhook_url:
+            return False
+        slope = assessment.after_slope
+        payload = {
+            "username": "AIoT 空氣品質監控",
+            "allowed_mentions": {"parse": []},
+            "embeds": [{
+                "title": "⚠️ 換氣成效提醒",
+                "description": (
+                    "風扇已收到啟動指令，但 CO₂ 持續未明顯下降。"
+                    "請檢查進排氣路徑、風扇運作及是否有持續的 CO₂ 來源。"
+                    "此結果僅為濃度趨勢觀察，不代表已確認風扇故障。"
+                ),
+                "color": 0xF39C12,
+                "fields": [
+                    {"name": "成效判定", "value": STATUS_LABELS[assessment.status]},
+                    {"name": "目前 CO₂", "value": f"{assessment.current_co2:.0f} ppm"},
+                    {"name": "換氣後變化速率", "value": f"{slope:+.1f} ppm/min"},
+                    {"name": "本段觀察時間", "value": f"{assessment.duration_seconds:.0f} 秒"},
+                    {"name": "相對起始濃度變化", "value": f"{assessment.change_ppm:+.0f} ppm"},
+                    {"name": "感測時間", "value": str(data.timestamp)},
+                ],
+            }],
+        }
+        try:
+            response = requests.post(self.webhook_url, json=payload, timeout=10)
+            response.raise_for_status()
+            print("[DISCORD] 換氣成效提醒已發送")
+            return True
+        except requests.RequestException as e:
+            print(f"[DISCORD] 換氣提醒發送失敗：{type(e).__name__}")
             return False

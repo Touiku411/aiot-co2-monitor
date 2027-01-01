@@ -18,6 +18,9 @@ from .config import (
     PREDICTION_WINDOW_SECONDS, PREDICTION_MIN_SPAN_SECONDS,
     PREDICTION_MIN_SAMPLES, PREDICTION_MIN_CO2, PREDICTION_MIN_SLOPE,
     PREDICTION_MIN_R2, PREDICTION_HORIZON_MINUTES, SENSOR_TIMEOUT,
+    VENTILATION_SETTLE_SECONDS, VENTILATION_MIN_SPAN_SECONDS,
+    VENTILATION_MIN_SAMPLES, VENTILATION_ALERT_CONFIRM_SECONDS,
+    BASELINE_CO2, BASELINE_WARN,
 )
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -48,8 +51,10 @@ def _prediction_dict(prediction):
 class DashboardState:
     """Small bounded shared state, written by the main loop and LLM worker."""
 
-    def __init__(self, *, demo=False):
+    def __init__(self, *, demo=False, demo_scenario="normal"):
         self.demo = bool(demo)
+        self.demo_scenario = demo_scenario if demo else None
+        self._ventilation = None
         self._lock = threading.Lock()
         self._history = deque(maxlen=MAX_SAMPLES)
         self._events = deque(maxlen=EVENT_LIMIT)
@@ -58,7 +63,8 @@ class DashboardState:
         self._analysis = None
         self._last_event_id = 0
 
-    def record(self, data, fan_on, event=None, prediction=None, *, wall_time=None):
+    def record(self, data, fan_on, event=None, prediction=None, *, wall_time=None,
+               ventilation=None, ventilation_event=None):
         now = time.time() if wall_time is None else float(wall_time)
         reading = {
             "timestamp": str(data.timestamp),
@@ -72,6 +78,7 @@ class DashboardState:
         reading["prediction"] = prediction_data
         with self._lock:
             self._latest = reading
+            self._ventilation = asdict(ventilation) if ventilation is not None else None
             self._last_reading_at = time.monotonic()
             # Keep chart data separate from prediction metadata.
             self._history.append({k: v for k, v in reading.items() if k != "prediction"})
@@ -97,6 +104,18 @@ class DashboardState:
                     "text": None,
                     "elapsed_seconds": None,
                 }
+
+            if ventilation_event:
+                self._last_event_id += 1
+                self._events.appendleft({
+                    "id": self._last_event_id,
+                    "event": str(ventilation_event),
+                    "timestamp": reading["timestamp"],
+                    "time_ms": reading["time_ms"],
+                    "co2": reading["co2"],
+                    "fan_on": reading["fan_on"],
+                    "prediction": None,
+                })
 
     def complete_analysis(self, data, event, result, elapsed_seconds):
         """Accept only the latest matching event, even if an older task finishes late."""
@@ -141,6 +160,8 @@ class DashboardState:
             fresh = bool(valid and age is not None and age <= SENSOR_TIMEOUT)
             return {
                 "demo": self.demo,
+                "demo_scenario": self.demo_scenario,
+                "ventilation": self._ventilation,
                 "latest": latest,
                 "history": list(self._history),
                 "events": list(self._events),
@@ -148,6 +169,12 @@ class DashboardState:
                 "sample_age_seconds": round(age, 1) if age is not None else None,
                 "fresh": fresh,
                 "config": {
+                    "baseline_co2": BASELINE_CO2,
+                    "adaptive_enabled": BASELINE_CO2 is not None,
+                    "baseline_warning": (
+                        BASELINE_CO2 is not None
+                        and BASELINE_CO2 > BASELINE_WARN
+                    ),
                     "co2_high": CO2_HIGH,
                     "co2_low": CO2_LOW,
                     "control_delay": CONTROL_DELAY,
@@ -160,6 +187,10 @@ class DashboardState:
                     "prediction_min_r2": PREDICTION_MIN_R2,
                     "prediction_horizon_minutes": PREDICTION_HORIZON_MINUTES,
                     "sensor_timeout": SENSOR_TIMEOUT,
+                    "ventilation_settle_seconds": VENTILATION_SETTLE_SECONDS,
+                    "ventilation_min_span_seconds": VENTILATION_MIN_SPAN_SECONDS,
+                    "ventilation_min_samples": VENTILATION_MIN_SAMPLES,
+                    "ventilation_alert_confirm_seconds": VENTILATION_ALERT_CONFIRM_SECONDS,
                     "history_seconds": HISTORY_SECONDS,
                 },
             }
@@ -255,10 +286,11 @@ class DashboardServer:
         print("[WEB] 監控介面已停止")
 
 
-def run_demo(host, port):
+def run_demo(host, port, scenario="normal"):
     """Explicit synthetic data for viewing the dashboard without Pi hardware."""
     from .predictor import CO2Predictor
     from .controller import CO2Controller
+    from .ventilation import VentilationMonitor
 
     class DemoFan:
         is_on = False
@@ -269,7 +301,8 @@ def run_demo(host, port):
         def off(self):
             self.is_on = False
 
-    state = DashboardState(demo=True)
+    state = DashboardState(demo=True, demo_scenario=scenario)
+    ventilation = VentilationMonitor()
     fan = DemoFan()
     predictor = CO2Predictor()
     controller = CO2Controller(fan)
@@ -279,7 +312,7 @@ def run_demo(host, port):
 
     def tick(wall, monotonic):
         nonlocal co2
-        co2 = max(680, co2 - 5) if fan.is_on else co2 + 5
+        co2 = max(680, co2 - 5) if fan.is_on and scenario == "normal" else co2 + 5
         data = SimpleNamespace(
             timestamp=datetime.fromtimestamp(wall).isoformat(timespec="seconds"),
             co2=co2,
@@ -290,7 +323,9 @@ def run_demo(host, port):
         event = controller.update(co2, prediction, now=monotonic)
         if event:
             predictor.reset()
-        state.record(data, fan.is_on, event, prediction, wall_time=wall)
+        assessment, ventilation_event = ventilation.update(co2, fan.is_on, now=monotonic)
+        state.record(data, fan.is_on, event, prediction, wall_time=wall,
+                     ventilation=assessment, ventilation_event=ventilation_event)
         if event:
             state.complete_analysis(
                 data, event,
@@ -318,5 +353,7 @@ if __name__ == "__main__":
                         help="使用模擬資料，不讀取 GPIO 或真實感測器")
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--scenario", choices=("normal", "ineffective"), default="normal",
+                        help="模擬正常濃度下降或風扇啟動後濃度仍上升")
     args = parser.parse_args()
-    run_demo(args.host, args.port)
+    run_demo(args.host, args.port, args.scenario)

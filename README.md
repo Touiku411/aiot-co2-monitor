@@ -194,7 +194,33 @@ uv run python -m src.web_dashboard --demo
 
 在同台電腦開啟 `http://127.0.0.1:8765`。此模式明確標示模擬資料，不存取實體 GPIO、感測器、Ollama 或 Discord，也不會寫入正式 CSV。
 
-網頁每 2 秒向 Pi 的 JSON API 讀取狀態，感測資料仍由 SCD40 原本的更新頻率提供。最近 30 分鐘資料保存在本次程序的記憶體，重啟後清空；歷史 CSV 仍保存於 logs/。風扇運轉狀態表示 GPIO 控制指令，而非實際轉速回授。風扇運轉期間的不適用預測會留空；提前啟動事件顯示的是啟動前的估計。感測或網路中斷時頁面顯示最後已知資料及警告，不會偽裝為即時值。
+網頁每 2 秒向 Pi 的 JSON API 讀取狀態，感測資料仍由 SCD40 原本的更新頻率提供。最近 30 分鐘資料保存在本次程序的記憶體，重啟後清空；歷史 CSV 仍保存於 logs/。風扇運轉狀態表示 GPIO 控制指令，而非實際轉速回授。風扇運轉期間不計算新的啟動門檻預測，改用換氣成效偵測評估下降趨勢；提前啟動事件顯示的是啟動前的估計。感測或網路中斷時頁面顯示最後已知資料及警告，不會偽裝為即時值。
+
+## 智慧換氣成效偵測
+
+本功能在既有控制邏輯之外獨立運作，不更改雙門檻、30 秒確認或提前排風規則。SCD40 每次回傳有效 CO₂ 時，記錄風扇控制狀態，分別計算啟動前與啟動後的濃度趨勢。
+
+- 啟動前後各使用最近最多 120 秒資料進行線性迴歸（至少 60 秒、8 筆），啟動後先等待 15 秒再收集資料。
+- 可靠的下降趨勢（速率 ≤ -10 ppm/min、R² ≥ 0.7）顯示改善中，並依目前濃度與下降速率預估到達停止門檻的時間；這不是預估風扇關閉時間。
+- 可靠的上升趨勢（速率 ≥ 10 ppm/min、R² ≥ 0.7），或變化量很小的持平趨勢（速率絕對值 < 10 ppm/min、窗口內最大最小濃度差 ≤ 25 ppm），若尚未達低門檻且持續判定 30 秒，記錄一次 `VENTILATION_INEFFECTIVE` 並排入背景 Discord Webhook 通知。每輪風扇啟動最多一次提醒；通知不需要 Ollama 推理，但可能等待原本的背景任務，實際傳送仍依網路與 Webhook 設定。
+- 資料不足、波動大或資料中斷時，不強行判定下降或異常；中斷後重建趨勢，停止後保留最後一次評估。
+- 即時 Web 顯示前後速率、起始濃度變化、估計時間、告警；正式 CSV 追加欄位，保留既有欄位。Discord Bot 新增 `/ventilation`（唯讀查詢，啟動新版 Web API 後重啟 Bot 即可同步）。
+
+以上是原型實驗判定參數，集中在 `src/config.py`，並非健康標準或風扇故障診斷；SCD40 量到的是感測位置的 CO₂，不能量測風量。即使濃度下降，也不能單憑此結果證明因果關係或全室換氣效率。
+
+### 無硬體對照 Demo
+
+使用同一套控制和換氣成效模組，分別展示正常換氣與濃度持續上升。兩個模式請分開執行（先 Ctrl+C 停止上一個）：
+
+```bash
+# 正常：啟動後每 5 秒模擬下降 5 ppm
+uv run python -m src.web_dashboard --demo --scenario normal
+
+# 成效不足：啟動後仍每 5 秒模擬上升 5 ppm
+uv run python -m src.web_dashboard --demo --scenario ineffective
+```
+
+Demo 初始化會預填 4 分鐘模擬歷史；約一分鐘內可觀察到一般下降或成效不足提醒（以有效取樣時間為準）。此模式不會送出 Webhook、不寫正式 CSV，也不操作實體硬體；另一個終端機執行 `uv run python -m src.discord_bot` 仍可透過 `/ventilation` 查詢模擬資料。
 
 ## 獨立模組測試
 
@@ -212,7 +238,7 @@ uv run python -m tests.llm_test
 uv run python -m tests.notifier_test
 
 # CO2 趨勢預測、控制邏輯及 Web API（不需要硬體）
-uv run python -m unittest tests.test_predictor tests.test_web_dashboard
+uv run python -m unittest discover -s tests -p "test_*.py"
 ```
 
 ## 專案結構
@@ -227,6 +253,7 @@ aiot-co2-monitor/
 │   ├── fan.py
 │   ├── controller.py
 │   ├── predictor.py
+│   ├── ventilation.py     # 換氣前後趨勢、成效及提醒
 │   ├── data_logger.py
 │   ├── llm.py
 │   ├── worker.py

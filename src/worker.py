@@ -25,13 +25,13 @@ class LLMWorker:
 
         print("[WORKER] LLM 背景執行緒已啟動")
 
-    def submit(self, data, fan_on, event, prediction=None):
+    def submit(self, data, fan_on, event, prediction=None, *, ventilation=None):
         if self.stop_event.is_set():
             return False
 
         try:
             self.tasks.put_nowait(
-                (data, fan_on, event, prediction)
+                (data, fan_on, event, prediction, ventilation)
             )
             print(f"[WORKER] 已加入任務：{event}")
             return True
@@ -53,7 +53,7 @@ class LLMWorker:
         while not self.stop_event.is_set():
 
             try:
-                data, fan_on, event, prediction = self.tasks.get(
+                data, fan_on, event, prediction, ventilation = self.tasks.get(
                     timeout=1
                 )
 
@@ -63,6 +63,10 @@ class LLMWorker:
             reported = False
             start = time.monotonic()
             try:
+                if ventilation is not None:
+                    # Numerical alert: no Ollama inference, no overwrite of fan-event analysis.
+                    self.notifier.send_ventilation(data, ventilation)
+                    continue
                 print(f"\n[LLM] 開始分析：{event}")
 
                 start = time.monotonic()
@@ -96,7 +100,7 @@ class LLMWorker:
                     )
 
             except Exception as e:
-                if not reported:
+                if not reported and ventilation is None:
                     self._report_result(data, event, None, time.monotonic() - start)
                 print(f"[WORKER] 發生錯誤：{e}")
 

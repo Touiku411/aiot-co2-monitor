@@ -15,12 +15,14 @@ function connection(kind, label) { $("connection").className="connection "+kind;
 const eventNames = {
   FAN_ON:"達門檻啟動",
   FAN_OFF:"達門檻停止",
-  FAN_PREDICTED_ON:"預測提前啟動"
+  FAN_PREDICTED_ON:"預測提前啟動",
+  VENTILATION_INEFFECTIVE:"換氣成效提醒"
 };
 
 function render(d) {
   latestState=d;
   $("demo-banner").hidden=!d.demo;
+  if(d.demo) set("demo-banner","模擬資料模式："+(d.demo_scenario==="ineffective"?"換氣效果不足（風扇啟動後 CO₂ 仍上升）":"正常換氣（風扇啟動後 CO₂ 下降）")+"；非實體量測。");
   const s=d.latest,c=d.config;
   const isFresh=Boolean(d.fresh && transportConnected);
   if (!transportConnected) connection("offline","伺服器離線");
@@ -42,18 +44,68 @@ function render(d) {
   $("fan-card").classList.toggle("running",Boolean(s?.fan_on && isFresh));
   set("fan-meta",s && !isFresh ? "最後已知狀態" : "GPIO 控制訊號（非轉速量測）");
 
+
+  set(
+  "control-mode",
+  c.adaptive_enabled ? "自適應控制" : "固定門檻"
+  );
+
+  set(
+    "baseline",
+    c.baseline_co2 == null
+      ? "未校正"
+      : format(c.baseline_co2) + " ppm" +
+        (c.baseline_warning ? "（偏高）" : "")
+  );
+
   set("high",format(c.co2_high)+" ppm");set("low",format(c.co2_low)+" ppm");
   set("delay",format(c.control_delay)+" 秒");
   set("predict-enabled",c.prediction_enabled ? "已啟用" : "已停用");
   set("high-legend",format(c.co2_high)+" ppm 啟動門檻");set("low-legend",format(c.co2_low)+" ppm 停止門檻");
+  renderVentilation(d,isFresh);
   renderPrediction(d,isFresh);
   renderAnalysis(d);
   renderEvents(d.events);
   drawChart();
 }
 
+const ventStatuses={
+  collecting:["收集資料","neutral"],
+  improving:["CO₂ 持續下降","good"],
+  rising:["CO₂ 仍在上升","warn"],
+  flat:["CO₂ 未明顯下降","warn"],
+  uncertain:["趨勢不明","neutral"],
+  target_reached:["已達停止門檻","good"]
+};
+const signed=(v,digits,unit)=>v==null?"—":(v>0?"+":"")+format(v,digits)+" "+unit;
+
+function renderVentilation(d,fresh){
+  const a=d.ventilation,c=d.config;
+  $("vent-warning").hidden=true;
+  set("vent-eta-label","預估達 "+format(c.co2_low)+" ppm");
+  set("vent-before",a?signed(a.before_slope,1,"ppm/min"):"—");
+  set("vent-after",a?signed(a.after_slope,1,"ppm/min"):"—");
+  set("vent-change",a?signed(a.change_ppm,0,"ppm"):"—");
+  set("vent-eta",fresh&&a?.active&&a.minutes_to_low!=null?(a.minutes_to_low===0?"已達門檻":format(a.minutes_to_low,1)+" 分鐘"):"—");
+  if(!a){
+    tag("vent-badge",fresh?"尚無紀錄":"等待有效資料");
+    set("vent-phase","等待風扇啟動");
+    set("vent-note","風扇啟動後先等待 "+c.ventilation_settle_seconds+" 秒，再累積至少 "+c.ventilation_min_span_seconds+" 秒有效資料。");
+    return;
+  }
+  const [label,tone]=ventStatuses[a.status]||["未知","neutral"];
+  tag("vent-badge",fresh?label:"資料逾時",fresh?tone:"warn");
+  set("vent-phase",(a.active?"本輪換氣":"上次換氣紀錄")+" · 觀察 "+format(a.duration_seconds)+" 秒"+(a.interrupted?"（資料中斷後重新計算）":""));
+  if(a.alerted){
+    $("vent-warning").hidden=false;
+    set("vent-warning",(fresh&&a.active&&["rising","flat"].includes(a.status)?"換氣成效不足：請檢查進排氣路徑、風扇及持續 CO₂ 來源。":"本輪觀察曾觸發換氣成效不足提醒。")+" 並非風扇故障判定。");
+  }
+  const details="換氣後 "+format(a.sample_count)+" 筆 / "+format(a.span_seconds)+" 秒 · R² "+format(a.after_r2,2)+"。";
+  set("vent-note",details+(fresh?"依當前趨勢估算，並非保證到達時間；原本啟停規則不變。":"最後已知數值，不提供即時預估。"));
+}
+
 function renderPrediction(d,fresh) {
-  const c=d.config,s=d.latest,last=d.events[0];
+  const c=d.config,s=d.latest,last=d.events.find(e=>["FAN_ON","FAN_OFF","FAN_PREDICTED_ON"].includes(e.event));
   let p=s?.prediction;
   let past=false;
   if(s?.fan_on) {
@@ -63,7 +115,7 @@ function renderPrediction(d,fresh) {
   }
   if (!fresh) p=null;
   let eta="—",badge="等待資料",tone="neutral",note="風扇停止期間累積至少 "+c.prediction_min_span_seconds+" 秒、"+c.prediction_min_samples+" 筆資料才會計算。";
-  if (s?.fan_on && !past) {badge="風扇運轉中";note="風扇運轉期間不使用趨勢預測。";}
+  if (s?.fan_on && !past) {badge="風扇運轉中";note="風扇運轉期間改由上方的換氣成效偵測估計停止門檻。";}
   if (!fresh && s){badge="資料逾時";note="等待有效的新取樣，暫不提供預測。";}
   if(p){
     if(past) {badge="啟動前紀錄";tone="good";note="此數值為提前啟動當下的估計，不代表風扇啟動後的實際結果。";}
@@ -95,7 +147,7 @@ function renderAnalysis(d){
 
 function renderEvents(events){
   const tbody=$("events");tbody.replaceChildren();
-  if(!events.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=5;td.className="empty-cell";td.textContent="尚無風扇控制事件";tr.append(td);tbody.append(tr);return;}
+  if(!events.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=5;td.className="empty-cell";td.textContent="尚無控制與換氣事件";tr.append(td);tbody.append(tr);return;}
   for(const e of events){
     const tr=document.createElement("tr");
     const cells=[formatTime(e.timestamp),eventNames[e.event]||e.event,format(e.co2)+" ppm",e.fan_on?"運轉中":"停止",e.prediction?.minutes_to_high!==null && e.prediction?.minutes_to_high!==undefined ? format(e.prediction.minutes_to_high,2)+" 分鐘":"—"];

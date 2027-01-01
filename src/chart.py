@@ -12,7 +12,8 @@ from .config import CO2_HIGH, CO2_LOW
 
 
 def generate_chart(data, minutes=10):
-
+    high = data["config"]["co2_high"]
+    low = data["config"]["co2_low"]
     latest = data["latest"]
 
     if latest is None:
