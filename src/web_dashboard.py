@@ -14,10 +14,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from .config import (
-    CO2_HIGH, CO2_LOW, CONTROL_DELAY, PREDICTION_ENABLED,
-    PREDICTION_WINDOW_SECONDS, PREDICTION_MIN_SPAN_SECONDS,
-    PREDICTION_MIN_SAMPLES, PREDICTION_MIN_CO2, PREDICTION_MIN_SLOPE,
-    PREDICTION_MIN_R2, PREDICTION_HORIZON_MINUTES, SENSOR_TIMEOUT,
+    CO2_HIGH, CO2_LOW, CONTROL_DELAY, SENSOR_TIMEOUT,
     VENTILATION_SETTLE_SECONDS, VENTILATION_MIN_SPAN_SECONDS,
     VENTILATION_MIN_SAMPLES, VENTILATION_ALERT_CONFIRM_SECONDS,
     BASELINE_CO2, BASELINE_WARN,
@@ -42,12 +39,6 @@ def _number(value):
         return None
 
 
-def _prediction_dict(prediction):
-    if prediction is None:
-        return None
-    return {key: _number(value) for key, value in asdict(prediction).items()}
-
-
 class DashboardState:
     """Small bounded shared state, written by the main loop and LLM worker."""
 
@@ -63,7 +54,7 @@ class DashboardState:
         self._analysis = None
         self._last_event_id = 0
 
-    def record(self, data, fan_on, event=None, prediction=None, *, wall_time=None,
+    def record(self, data, fan_on, event=None, *, wall_time=None,
                ventilation=None, ventilation_event=None):
         now = time.time() if wall_time is None else float(wall_time)
         reading = {
@@ -74,14 +65,11 @@ class DashboardState:
             "humidity": _number(data.humidity),
             "fan_on": bool(fan_on),
         }
-        prediction_data = _prediction_dict(prediction)
-        reading["prediction"] = prediction_data
         with self._lock:
             self._latest = reading
             self._ventilation = asdict(ventilation) if ventilation is not None else None
             self._last_reading_at = time.monotonic()
-            # Keep chart data separate from prediction metadata.
-            self._history.append({k: v for k, v in reading.items() if k != "prediction"})
+            self._history.append(reading.copy())
             while self._history and now - self._history[0]["time_ms"] / 1000 > HISTORY_SECONDS:
                 self._history.popleft()
             if event:
@@ -93,7 +81,6 @@ class DashboardState:
                     "time_ms": reading["time_ms"],
                     "co2": reading["co2"],
                     "fan_on": reading["fan_on"],
-                    "prediction": prediction_data if event == "FAN_PREDICTED_ON" else None,
                 }
                 self._events.appendleft(item)
                 self._analysis = {
@@ -114,7 +101,6 @@ class DashboardState:
                     "time_ms": reading["time_ms"],
                     "co2": reading["co2"],
                     "fan_on": reading["fan_on"],
-                    "prediction": None,
                 })
 
     def complete_analysis(self, data, event, result, elapsed_seconds):
@@ -178,14 +164,6 @@ class DashboardState:
                     "co2_high": CO2_HIGH,
                     "co2_low": CO2_LOW,
                     "control_delay": CONTROL_DELAY,
-                    "prediction_enabled": PREDICTION_ENABLED,
-                    "prediction_window_seconds": PREDICTION_WINDOW_SECONDS,
-                    "prediction_min_span_seconds": PREDICTION_MIN_SPAN_SECONDS,
-                    "prediction_min_samples": PREDICTION_MIN_SAMPLES,
-                    "prediction_min_co2": PREDICTION_MIN_CO2,
-                    "prediction_min_slope": PREDICTION_MIN_SLOPE,
-                    "prediction_min_r2": PREDICTION_MIN_R2,
-                    "prediction_horizon_minutes": PREDICTION_HORIZON_MINUTES,
                     "sensor_timeout": SENSOR_TIMEOUT,
                     "ventilation_settle_seconds": VENTILATION_SETTLE_SECONDS,
                     "ventilation_min_span_seconds": VENTILATION_MIN_SPAN_SECONDS,
@@ -288,7 +266,6 @@ class DashboardServer:
 
 def run_demo(host, port, scenario="normal"):
     """Explicit synthetic data for viewing the dashboard without Pi hardware."""
-    from .predictor import CO2Predictor
     from .controller import CO2Controller
     from .ventilation import VentilationMonitor
 
@@ -304,27 +281,23 @@ def run_demo(host, port, scenario="normal"):
     state = DashboardState(demo=True, demo_scenario=scenario)
     ventilation = VentilationMonitor()
     fan = DemoFan()
-    predictor = CO2Predictor()
     controller = CO2Controller(fan)
-    co2 = 700
+    co2 = CO2_HIGH - 100
     base_wall = time.time() - 240
     base_mono = time.monotonic() - 240
 
     def tick(wall, monotonic):
         nonlocal co2
-        co2 = max(680, co2 - 5) if fan.is_on and scenario == "normal" else co2 + 5
+        co2 = max(400, CO2_LOW - 100, co2 - 5) if fan.is_on and scenario == "normal" else co2 + 5
         data = SimpleNamespace(
             timestamp=datetime.fromtimestamp(wall).isoformat(timespec="seconds"),
             co2=co2,
             temperature=24.6,
             humidity=61.2,
         )
-        prediction = predictor.update(co2, fan.is_on, now=monotonic)
-        event = controller.update(co2, prediction, now=monotonic)
-        if event:
-            predictor.reset()
+        event = controller.update(co2, now=monotonic)
         assessment, ventilation_event = ventilation.update(co2, fan.is_on, now=monotonic)
-        state.record(data, fan.is_on, event, prediction, wall_time=wall,
+        state.record(data, fan.is_on, event, wall_time=wall,
                      ventilation=assessment, ventilation_event=ventilation_event)
         if event:
             state.complete_analysis(

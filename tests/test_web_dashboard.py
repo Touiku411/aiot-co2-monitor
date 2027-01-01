@@ -7,7 +7,6 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from src.config import SENSOR_TIMEOUT
-from src.predictor import CO2Prediction
 from src.web_dashboard import DashboardServer, DashboardState, HISTORY_SECONDS, MAX_SAMPLES
 
 
@@ -38,21 +37,22 @@ class DashboardStateTests(unittest.TestCase):
             self.assertFalse(s["fresh"])
             self.assertEqual(s["latest"]["co2"], 900)
 
-    def test_prediction_event_and_analysis(self):
+    def test_fan_event_and_analysis(self):
         state = DashboardState()
         data = reading()
-        prediction = CO2Prediction(40, 0.95, 2.5, 37, 180)
-        state.record(data, True, "FAN_PREDICTED_ON", prediction, wall_time=1000)
+        state.record(data, True, "FAN_ON", wall_time=1000)
         s = state.snapshot()
-        self.assertEqual(s["events"][0]["prediction"]["minutes_to_high"], 2.5)
+        self.assertEqual(s["events"][0]["event"], "FAN_ON")
         self.assertEqual(s["analysis"]["status"], "pending")
-        state.complete_analysis(data, "FAN_PREDICTED_ON", "分析結果", 3.89)
+        self.assertNotIn("prediction", s["latest"])
+        self.assertNotIn("prediction", s["events"][0])
+        self.assertFalse(any(k.startswith("prediction_") for k in s["config"]))
+        state.complete_analysis(data, "FAN_ON", "分析結果", 3.89)
         s = state.snapshot()
         self.assertEqual(s["analysis"]["text"], "分析結果")
         self.assertEqual(s["analysis"]["elapsed_seconds"], 3.89)
         state.record(reading(891, "2026-12-31T10:00:05"), True, wall_time=1005)
-        self.assertIsNone(state.snapshot()["latest"]["prediction"])
-        self.assertEqual(state.snapshot()["events"][0]["prediction"]["minutes_to_high"], 2.5)
+        self.assertEqual(state.snapshot()["events"][0]["event"], "FAN_ON")
 
     def test_late_analysis_does_not_overwrite_newest_event(self):
         state = DashboardState()

@@ -15,7 +15,6 @@ function connection(kind, label) { $("connection").className="connection "+kind;
 const eventNames = {
   FAN_ON:"達門檻啟動",
   FAN_OFF:"達門檻停止",
-  FAN_PREDICTED_ON:"預測提前啟動",
   VENTILATION_INEFFECTIVE:"換氣成效提醒"
 };
 
@@ -60,10 +59,8 @@ function render(d) {
 
   set("high",format(c.co2_high)+" ppm");set("low",format(c.co2_low)+" ppm");
   set("delay",format(c.control_delay)+" 秒");
-  set("predict-enabled",c.prediction_enabled ? "已啟用" : "已停用");
   set("high-legend",format(c.co2_high)+" ppm 啟動門檻");set("low-legend",format(c.co2_low)+" ppm 停止門檻");
   renderVentilation(d,isFresh);
-  renderPrediction(d,isFresh);
   renderAnalysis(d);
   renderEvents(d.events);
   drawChart();
@@ -104,36 +101,6 @@ function renderVentilation(d,fresh){
   set("vent-note",details+(fresh?"依當前趨勢估算，並非保證到達時間；原本啟停規則不變。":"最後已知數值，不提供即時預估。"));
 }
 
-function renderPrediction(d,fresh) {
-  const c=d.config,s=d.latest,last=d.events.find(e=>["FAN_ON","FAN_OFF","FAN_PREDICTED_ON"].includes(e.event));
-  let p=s?.prediction;
-  let past=false;
-  if(s?.fan_on) {
-    // Before-start prediction is evidence about the event, not the current ETA.
-    p=last?.event==="FAN_PREDICTED_ON" ? last.prediction : null;
-    past=Boolean(p);
-  }
-  if (!fresh) p=null;
-  let eta="—",badge="等待資料",tone="neutral",note="風扇停止期間累積至少 "+c.prediction_min_span_seconds+" 秒、"+c.prediction_min_samples+" 筆資料才會計算。";
-  if (s?.fan_on && !past) {badge="風扇運轉中";note="風扇運轉期間改由上方的換氣成效偵測估計停止門檻。";}
-  if (!fresh && s){badge="資料逾時";note="等待有效的新取樣，暫不提供預測。";}
-  if(p){
-    if(past) {badge="啟動前紀錄";tone="good";note="此數值為提前啟動當下的估計，不代表風扇啟動後的實際結果。";}
-    else if(!c.prediction_enabled){badge="僅計算趨勢";note="提前啟動功能已停用。";}
-    else if(p.r_squared<c.prediction_min_r2 || p.slope_ppm_min<c.prediction_min_slope){badge="尚未達預測條件";note="上升速率或 R² 尚未達控制條件，預測值僅供參考。";}
-    else {badge="趨勢已取得";tone="good";note="預估以現有上升趨勢持續為假設，並非保證。";}
-    if(p.minutes_to_high===0) eta="已達門檻";
-    else if(p.minutes_to_high!==null && p.minutes_to_high>0) eta=format(p.minutes_to_high,2)+" 分鐘";
-    else eta="無上升預估";
-  }
-  set("eta-label",past ? "提前啟動前估計" : "預估到達 "+format(c.co2_high)+" ppm");
-  set("eta",eta);tag("prediction-badge",badge,tone);
-  set("slope",p?.slope_ppm_min!==null && p?.slope_ppm_min!==undefined ? (p.slope_ppm_min>0?"+":"")+format(p.slope_ppm_min,1)+" ppm/min":"—");
-  set("r2",format(p?.r_squared,2));
-  set("samples",p ? format(p.sample_count)+" 筆 / "+format(p.span_seconds,0)+" 秒" : "—");
-  set("prediction-note",note);
-}
-
 function renderAnalysis(d){
   const a=d.analysis;
   if(!a){tag("analysis-badge","尚無事件");set("analysis","風扇狀態改變時，將由本機模型產生分析及通風建議。");set("analysis-meta","");return;}
@@ -147,11 +114,11 @@ function renderAnalysis(d){
 
 function renderEvents(events){
   const tbody=$("events");tbody.replaceChildren();
-  if(!events.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=5;td.className="empty-cell";td.textContent="尚無控制與換氣事件";tr.append(td);tbody.append(tr);return;}
+  if(!events.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=4;td.className="empty-cell";td.textContent="尚無控制與換氣事件";tr.append(td);tbody.append(tr);return;}
   for(const e of events){
     const tr=document.createElement("tr");
-    const cells=[formatTime(e.timestamp),eventNames[e.event]||e.event,format(e.co2)+" ppm",e.fan_on?"運轉中":"停止",e.prediction?.minutes_to_high!==null && e.prediction?.minutes_to_high!==undefined ? format(e.prediction.minutes_to_high,2)+" 分鐘":"—"];
-    cells.forEach((value,i)=>{const td=document.createElement("td");td.textContent=value;if(i===1)td.className="event-name"+(e.event==="FAN_PREDICTED_ON"?" predicted":"");tr.append(td);});tbody.append(tr);
+    const cells=[formatTime(e.timestamp),eventNames[e.event]||e.event,format(e.co2)+" ppm",e.fan_on?"運轉中":"停止"];
+    cells.forEach((value,i)=>{const td=document.createElement("td");td.textContent=value;if(i===1)td.className="event-name";tr.append(td);});tbody.append(tr);
   }
 }
 

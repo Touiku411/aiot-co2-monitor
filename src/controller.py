@@ -6,11 +6,6 @@ from .config import (
     CO2_LOW,
     CONTROL_DELAY,
     SENSOR_TIMEOUT,
-    PREDICTION_ENABLED,
-    PREDICTION_MIN_CO2,
-    PREDICTION_MIN_SLOPE,
-    PREDICTION_MIN_R2,
-    PREDICTION_HORIZON_MINUTES,
 )
 
 
@@ -21,7 +16,7 @@ class CO2Controller:
         self.condition_start = None
         self.last_sample = None
 
-    def update(self, co2, prediction=None, *, now=None):
+    def update(self, co2, *, now=None):
         if now is None:
             now = time.monotonic()
 
@@ -31,23 +26,6 @@ class CO2Controller:
                 self.condition_start = None
 
         self.last_sample = now
-
-        # 只有未超過啟動門檻、風扇關閉且趨勢可信時才提前排風。
-        # 到達 1000 ppm 後仍沿用原本的 30 秒延遲控制。
-        if (
-            PREDICTION_ENABLED
-            and not self.fan.is_on
-            and CO2_LOW < co2 < CO2_HIGH
-            and co2 >= PREDICTION_MIN_CO2
-            and prediction is not None
-            and prediction.slope_ppm_min >= PREDICTION_MIN_SLOPE
-            and prediction.r_squared >= PREDICTION_MIN_R2
-            and prediction.minutes_to_high is not None
-            and 0 < prediction.minutes_to_high <= PREDICTION_HORIZON_MINUTES
-        ):
-            self.condition_start = None
-            self.fan.on()
-            return "FAN_PREDICTED_ON"
 
         if self.fan.is_on:
             condition = co2 <= CO2_LOW

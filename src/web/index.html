@@ -53,10 +53,10 @@
         <span id="vent-badge" class="tag neutral">尚無紀錄</span>
       </div>
       <div class="vent-metrics">
-        <div><div class="forecast-label">啟動前速率</div><strong id="vent-before">—</strong></div>
-        <div><div class="forecast-label">啟動後速率</div><strong id="vent-after">—</strong></div>
-        <div><div class="forecast-label">相對起始濃度變化</div><strong id="vent-change">—</strong></div>
-        <div><div class="forecast-label" id="vent-eta-label">預估達停止門檻</div><strong id="vent-eta">—</strong></div>
+        <div><div class="vent-label">啟動前速率</div><strong id="vent-before">—</strong></div>
+        <div><div class="vent-label">啟動後速率</div><strong id="vent-after">—</strong></div>
+        <div><div class="vent-label">相對起始濃度變化</div><strong id="vent-change">—</strong></div>
+        <div><div class="vent-label" id="vent-eta-label">預估達停止門檻</div><strong id="vent-eta">—</strong></div>
       </div>
       <p id="vent-warning" class="notice" role="status" hidden></p>
       <p id="vent-note" class="detail-note">風扇啟動後累積有效資料，評估 CO₂ 是否持續下降。</p>
@@ -87,19 +87,6 @@
       </section>
 
       <div class="side">
-        <section class="panel prediction-panel">
-          <div class="panel-head"><div><h2>濃度預測</h2><p>線性迴歸</p></div><span id="prediction-badge" class="tag neutral">等待資料</span></div>
-          <div class="forecast">
-            <div class="forecast-label" id="eta-label">預估到達啟動門檻</div>
-            <div class="forecast-value" id="eta">—</div>
-          </div>
-          <dl class="data-pairs">
-            <div><dt>CO₂ 變化速率</dt><dd id="slope">—</dd></div>
-            <div><dt>R²</dt><dd id="r2">—</dd></div>
-            <div><dt>有效取樣</dt><dd id="samples">—</dd></div>
-          </dl>
-          <p class="detail-note" id="prediction-note">風扇停止期間累積有效取樣後才會計算預測。</p>
-        </section>
         <section class="panel analysis-panel">
           <div class="panel-head"><div><h2>Ollama 空氣品質分析</h2><p>最近一次風扇事件</p></div><span id="analysis-badge" class="tag neutral">尚無事件</span></div>
           <p class="analysis-text" id="analysis">風扇狀態改變時，將由本機模型產生分析及通風建議。</p>
@@ -111,8 +98,8 @@
         <div class="panel-head"><div><h2>控制與換氣事件</h2><p>最近 20 筆</p></div></div>
         <div class="table-scroll">
           <table>
-            <thead><tr><th>時間</th><th>事件</th><th>CO₂</th><th>風扇</th><th>啟動前預估</th></tr></thead>
-            <tbody id="events"><tr><td colspan="5" class="empty-cell">尚無控制與換氣事件</td></tr></tbody>
+            <thead><tr><th>時間</th><th>事件</th><th>CO₂</th><th>風扇</th></tr></thead>
+            <tbody id="events"><tr><td colspan="4" class="empty-cell">尚無控制與換氣事件</td></tr></tbody>
           </table>
         </div>
       </section>
@@ -124,7 +111,6 @@
           <div><dt>啟動門檻</dt><dd id="high">—</dd></div>
           <div><dt>停止門檻</dt><dd id="low">—</dd></div>
           <div><dt>持續時間</dt><dd id="delay">—</dd></div>
-          <div><dt>提前啟動</dt><dd id="predict-enabled">—</dd></div>
         </dl>
         <p class="detail-note">本頁唯讀。風扇啟停由 Raspberry Pi 程式自行判斷。</p>
       </section>

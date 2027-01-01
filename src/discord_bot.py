@@ -342,7 +342,7 @@ async def ask(
 
 @bot.tree.command(
     name="trend",
-    description="查詢CO2變化趨勢與預測",
+    description="查詢最近三分鐘實測 CO2 變化趨勢",
     guild=GUILD,
 )
 async def trend(interaction: discord.Interaction):
@@ -392,12 +392,6 @@ async def trend(interaction: discord.Interaction):
         )
 
         embed.add_field(
-            name=f"預估達到 {data['config']['co2_high']} ppm",
-            value=result["forecast"],
-            inline=False,
-        )
-
-        embed.add_field(
             name="風扇狀態",
             value="運轉中" if result["fan_on"] else "停止",
         )
@@ -410,7 +404,7 @@ async def trend(interaction: discord.Interaction):
         mode = "模擬資料" if data.get("demo") else "實際感測"
 
         embed.set_footer(
-            text=f"{mode} | 線性迴歸 | 最近3分鐘"
+            text=f"{mode} | 歷史實測趨勢 | 最近3分鐘"
         )
 
         await interaction.followup.send(embed=embed)

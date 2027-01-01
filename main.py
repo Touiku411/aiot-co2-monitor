@@ -7,7 +7,6 @@ from contextlib import ExitStack
 from src.sensor import CO2Sensor
 from src.fan import Fan
 from src.controller import CO2Controller
-from src.predictor import CO2Predictor
 from src.ventilation import VentilationMonitor, STATUS_LABELS
 from src.data_logger import DataLogger
 from src.worker import LLMWorker
@@ -46,7 +45,6 @@ def main(*, web=False, web_host=DEFAULT_HOST, web_port=DEFAULT_PORT):
         stack.callback(fan.close)
 
         controller = CO2Controller(fan)
-        predictor = CO2Predictor()
         ventilation = VentilationMonitor()
 
         print("\n智慧 CO2 監控系統已啟動\n")
@@ -59,33 +57,16 @@ def main(*, web=False, web_host=DEFAULT_HOST, web_port=DEFAULT_PORT):
                 if data is not None:
 
                     sample_time = time.monotonic()
-                    prediction = predictor.update(
-                        data.co2, fan.is_on, now=sample_time
-                    )
-                    event = controller.update(
-                        data.co2, prediction, now=sample_time
-                    )
-
-                    if prediction is not None:
-                        eta = prediction.minutes_to_high
-                        eta_text = f"{eta:.2f} min" if eta is not None else "--"
-                        print(
-                            f"[PREDICT] {prediction.slope_ppm_min:+.1f} ppm/min | "
-                            f"R²: {prediction.r_squared:.2f} | "
-                            f"ETA: {eta_text}"
-                        )
-
-                    if event:
-                        predictor.reset()
+                    event = controller.update(data.co2, now=sample_time)
 
                     assessment, ventilation_event = ventilation.update(
                         data.co2, fan.is_on, now=sample_time
                     )
-                    logger.write(data, fan.is_on, event, prediction,
+                    logger.write(data, fan.is_on, event,
                                  ventilation=assessment, ventilation_event=ventilation_event)
 
                     if dashboard is not None:
-                        dashboard.record(data, fan.is_on, event, prediction,
+                        dashboard.record(data, fan.is_on, event,
                                          ventilation=assessment, ventilation_event=ventilation_event)
 
                     status = "ON" if fan.is_on else "OFF"
@@ -120,9 +101,6 @@ def main(*, web=False, web_host=DEFAULT_HOST, web_port=DEFAULT_PORT):
                             data,
                             fan.is_on,
                             event,
-                            prediction=(
-                                prediction if event == "FAN_PREDICTED_ON" else None
-                            )
                         )
                         if dashboard is not None and not submitted:
                             dashboard.mark_queue_full(data, event)

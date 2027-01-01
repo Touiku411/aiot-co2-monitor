@@ -198,6 +198,10 @@ class IntegrationTests(unittest.TestCase):
                     logger.close()
                 with logger.path.open(encoding="utf-8", newline="") as f:
                     first, end, after = list(csv.DictReader(f))
+        self.assertNotIn(None, first)  # CSV header and data have the same length.
+        self.assertIn("環境基準_ppm", first)
+        self.assertIn("換氣資料曾中斷", first)
+        self.assertNotIn("預測到達高門檻_min", first)
         self.assertEqual(first["換氣事件"], INEFFECTIVE_EVENT)
         self.assertEqual(first["換氣後速率_ppm_min"], "60.00")
         self.assertEqual(first["本輪已提醒"], "1")

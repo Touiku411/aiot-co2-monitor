@@ -179,7 +179,6 @@ def main():
     print(f"環境基準：{baseline} ppm")
     print(f"啟動門檻：{high} ppm")
     print(f"停止門檻：{low} ppm")
-    print(f"提前排風最低濃度：{high - 100} ppm")
 
     input(
         "\n請將 SCD40 放回實驗箱內，"
